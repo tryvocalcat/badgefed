@@ -94,14 +94,29 @@ public class BadgeService
 
         try
         {
-            var openbadge = _openBadgeService.GetOpenBadgeObject(record);
+            var openbadge = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(
+                _openBadgeService.GetOpenBadgeJson(record));
 
             note.Attachment.Add(openbadge); // this is ActivityPub + OpenBadge
         } catch (Exception ex)
         {
             Console.WriteLine($"ERROR: Creating OpenBadge object: {ex.Message}");
         }
-        
+
+        if (!record.IsExternal && record.AcceptedOn.HasValue)
+        {
+            record.Badge = _dbService.GetBadgeDefinitionById(record.Badge.Id)
+                ?? throw new InvalidOperationException("The badge definition is unavailable for Open Badges 3.0.");
+            var credential = _openBadgeService.GetV3CredentialJwt(record);
+            note.Attachment.Add(new
+            {
+                type = "Document",
+                mediaType = "application/vc+jwt",
+                name = "Open Badges 3.0 credential",
+                content = credential
+            });
+        }
+
         note.BadgeMetadata = record;
         note.Attachment.Add(record); // this is the BadgeRecord itself
 

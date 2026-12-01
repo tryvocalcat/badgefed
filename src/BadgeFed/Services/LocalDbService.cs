@@ -835,6 +835,26 @@ public class LocalDbService
         return GetActorByFilter($"Uri = '{uri}'");
     }
 
+    /// <summary>
+    /// Retrieves an actor by its local username and domain.
+    /// </summary>
+    /// <param name="username">The actor's local username.</param>
+    /// <param name="domain">The actor's domain.</param>
+    /// <returns>The matching actor, or <see langword="null"/> when no actor matches.</returns>
+    public Actor? GetActorByUsernameAndDomain(string username, string domain)
+    {
+        using var connection = GetConnection();
+        connection.Open();
+
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT * FROM Actor WHERE Username = @Username AND Domain = @Domain";
+        command.Parameters.AddWithValue("@Username", username);
+        command.Parameters.AddWithValue("@Domain", domain);
+
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? GetActorFromReader(reader) : null;
+    }
+
     public Actor? GetActorByFilter(string filter)
     {
         using var connection = GetConnection();
@@ -846,38 +866,39 @@ public class LocalDbService
         using var reader = command.ExecuteReader();
         if (reader.Read())
         {
-            var actor = new Actor
-            {
-                Id = int.Parse(reader["Id"].ToString()!),
-                FullName = reader["Name"].ToString()!,
-                Summary = reader["Summary"] == DBNull.Value ? string.Empty : reader["Summary"].ToString()!,
-                AvatarPath = reader["AvatarPath"] == DBNull.Value ? null : reader["AvatarPath"].ToString(),
-                InformationUri = reader["InformationUri"] == DBNull.Value ? null : reader["InformationUri"].ToString()!,
-                Domain = reader["Domain"] == DBNull.Value ? null : reader["Domain"].ToString(),
-                PublicKeyPem = reader["PublicKeyPem"] == DBNull.Value ? null : reader["PublicKeyPem"].ToString(),
-                PrivateKeyPem = reader["PrivateKeyPem"] == DBNull.Value ? null : reader["PrivateKeyPem"].ToString(),
-                Username = reader["Username"] == DBNull.Value ? null : reader["Username"].ToString(),
-                LinkedInOrganizationId = reader["LinkedInOrganizationId"] == DBNull.Value ? null : reader["LinkedInOrganizationId"].ToString(),
-                IsMain = reader.GetBoolean(reader.GetOrdinal("IsMain")),
-                Featured = reader["Featured"] == DBNull.Value ? true : reader.GetBoolean(reader.GetOrdinal("Featured")),
-                OwnerId = reader["OwnerId"] == DBNull.Value ? string.Empty : reader["OwnerId"].ToString()!,
-                Theme = reader["Theme"] == DBNull.Value ? "default" : reader["Theme"].ToString(),
-                ShowFollowers = reader["ShowFollowers"] == DBNull.Value ? true : reader.GetBoolean(reader.GetOrdinal("ShowFollowers"))
-            };
-
-            if (reader.GetOrdinal("SocialUri1") != -1)
-            {
-                // Deserialize social URIs
-                var social1 = reader["SocialUri1"] == DBNull.Value ? null : reader["SocialUri1"].ToString();
-                var social2 = reader["SocialUri2"] == DBNull.Value ? null : reader["SocialUri2"].ToString();
-                var social3 = reader["SocialUri3"] == DBNull.Value ? null : reader["SocialUri3"].ToString();
-                actor.Socials = GetSocialsFromDbFields(social1, social2, social3);
-            }
-            
-            return actor;
+            return GetActorFromReader(reader);
         }
 
         return null;
+    }
+
+    private Actor GetActorFromReader(SQLiteDataReader reader)
+    {
+        var actor = new Actor
+        {
+            Id = int.Parse(reader["Id"].ToString()!),
+            FullName = reader["Name"].ToString()!,
+            Summary = reader["Summary"] == DBNull.Value ? string.Empty : reader["Summary"].ToString()!,
+            AvatarPath = reader["AvatarPath"] == DBNull.Value ? null : reader["AvatarPath"].ToString(),
+            InformationUri = reader["InformationUri"] == DBNull.Value ? null : reader["InformationUri"].ToString()!,
+            Domain = reader["Domain"] == DBNull.Value ? null : reader["Domain"].ToString(),
+            PublicKeyPem = reader["PublicKeyPem"] == DBNull.Value ? null : reader["PublicKeyPem"].ToString(),
+            PrivateKeyPem = reader["PrivateKeyPem"] == DBNull.Value ? null : reader["PrivateKeyPem"].ToString(),
+            Username = reader["Username"] == DBNull.Value ? null : reader["Username"].ToString(),
+            LinkedInOrganizationId = reader["LinkedInOrganizationId"] == DBNull.Value ? null : reader["LinkedInOrganizationId"].ToString(),
+            IsMain = reader.GetBoolean(reader.GetOrdinal("IsMain")),
+            Featured = reader["Featured"] == DBNull.Value || reader.GetBoolean(reader.GetOrdinal("Featured")),
+            OwnerId = reader["OwnerId"] == DBNull.Value ? string.Empty : reader["OwnerId"].ToString()!,
+            Theme = reader["Theme"] == DBNull.Value ? "default" : reader["Theme"].ToString(),
+            ShowFollowers = reader["ShowFollowers"] == DBNull.Value || reader.GetBoolean(reader.GetOrdinal("ShowFollowers"))
+        };
+
+        var social1 = reader["SocialUri1"] == DBNull.Value ? null : reader["SocialUri1"].ToString();
+        var social2 = reader["SocialUri2"] == DBNull.Value ? null : reader["SocialUri2"].ToString();
+        var social3 = reader["SocialUri3"] == DBNull.Value ? null : reader["SocialUri3"].ToString();
+        actor.Socials = GetSocialsFromDbFields(social1, social2, social3);
+
+        return actor;
     }
 
     public void UpsertFollower(Follower follower)
