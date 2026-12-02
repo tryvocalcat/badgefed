@@ -1,4 +1,7 @@
-# BadgeFed - ActivityPub + OpenBadges
+---
+title: BadgeFed - ActivityPub + OpenBadges
+description: A federated badge system built with .NET, ActivityPub, and OpenBadges.
+---
 
 BadgeFed (aka ActivityPub Badges) is a minimalistic, federated badge system inspired by Credly, built with .NET and leveraging the ActivityPub protocol and the OpenBadges spec. It enables issuing, managing, and verifying digital badges across federated servers.
 
@@ -31,6 +34,17 @@ Local development requires the [.NET 10 SDK](https://dotnet.microsoft.com/downlo
 The Docker build includes the SDK and ASP.NET Core runtime, so no host SDK is required.
 Use current .NET 10 servicing updates; .NET 10 is supported through November 14, 2028
 ([support policy](https://dotnet.microsoft.com/platform/support/policy/dotnet-core)).
+
+### ActivityPub developer tools
+
+The independent [.NET 10 ActivityPub Testing SDK and CLI](./src/ActivityPub.Testing/README.md)
+provide reusable actor, outbox, and activity checks, offline JSON validation,
+and isolated tests of BadgeFed's endpoints.
+
+```powershell
+dotnet run --project .\src\ActivityPub.Testing.Cli -- --help
+dotnet test .\src\ActivityPub.Testing\ActivityPub.Testing.sln
+```
 
 ### Docker Method
 

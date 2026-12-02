@@ -1,0 +1,21 @@
+@baseUrl = https://localhost:5001
+@domain = example.org
+@username = issuer
+@badgeId = 1
+@noteId = example_grant_id
+
+### Get the issuer profile
+GET {{baseUrl}}/openbadge/v3/issuer/{{domain}}/{{username}}
+Accept: application/ld+json
+
+### Get the issuer's public signing key
+GET {{baseUrl}}/openbadge/v3/key/{{domain}}/{{username}}
+Accept: application/jwk+json
+
+### Get an achievement definition
+GET {{baseUrl}}/openbadge/v3/achievement/{{badgeId}}
+Accept: application/ld+json
+
+### Get an accepted grant as a signed VC-JWT
+GET {{baseUrl}}/openbadge/v3/credential/{{noteId}}
+Accept: text/plain

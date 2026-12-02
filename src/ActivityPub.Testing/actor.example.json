@@ -1,0 +1,8 @@
+{
+  "@context": "https://www.w3.org/ns/activitystreams",
+  "id": "https://social.example/users/alice",
+  "type": "Person",
+  "preferredUsername": "alice",
+  "inbox": "https://social.example/users/alice/inbox",
+  "outbox": "https://social.example/users/alice/outbox"
+}
