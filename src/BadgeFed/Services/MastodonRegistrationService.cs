@@ -27,13 +27,14 @@ namespace BadgeFed.Services
             _scopes = scopes ?? new[] { "profile", "read" };
         }
 
-        public async Task<JsonDocument> RegisterApplicationAsync(string instanceUrl)
+        public async Task<JsonDocument> RegisterApplicationAsync(string instanceUrl, IEnumerable<string>? scopes = null)
         {
+            var requestedScopes = scopes ?? _scopes;
             var content = new FormUrlEncodedContent(new[]
             {
                 new KeyValuePair<string, string>("client_name", _clientName),
                 new KeyValuePair<string, string>("redirect_uris", string.Join("\n", _redirectUris)),
-                new KeyValuePair<string, string>("scopes", string.Join(" ", _scopes)),
+                new KeyValuePair<string, string>("scopes", string.Join(" ", requestedScopes)),
                 new KeyValuePair<string, string>("website", _website)
             });
 

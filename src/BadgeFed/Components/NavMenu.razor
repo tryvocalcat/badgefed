@@ -6,6 +6,7 @@
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject CurrentUser CurrentUser
 @inject IBillingService BillingService
+@inject FeatureFlags Features
 
 @rendermode InteractiveServer
 
@@ -163,6 +164,15 @@
                                     </span>
                                     <span>User Management</span>
                                 </a>
+                                @if (Features.Wallet)
+                                {
+                                    <a class="navbar-item" href="/admin/wallets">
+                                        <span class="icon">
+                                            <i class="fas fa-wallet"></i>
+                                        </span>
+                                        <span>Wallets</span>
+                                    </a>
+                                }
                                 @if (BillingService.IsEnabled)
                                 {
                                     <a class="navbar-item" href="/admin/billing">

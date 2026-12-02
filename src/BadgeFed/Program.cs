@@ -11,22 +11,18 @@ using BadgeFed.Services;
 using BadgeFed;
 using BadgeFed.Models;
 using BadgeFed.Core;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.OAuth;
+using BadgeFed.Wallet.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Security.Claims;
-using System.Text.Json;
 using System.Threading.Tasks;
 using BadgeFed.Components;
 using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.StaticFiles;
 using System.Text;
-using BadgeFed.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -120,6 +116,8 @@ builder.Services.AddScoped<UserService>();
 
 builder.Services.AddScoped<RelayActorService>();
 
+builder.Services.AddSingleton<AnalyticsEventWriter>();
+builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<AnalyticsEventWriter>());
 builder.Services.AddScoped<FederationAnalyticsService>();
 builder.Services.AddScoped<ScopedAnalyticsDbService>();
 
@@ -127,6 +125,7 @@ builder.Services.AddSingleton<MastodonClientService>();
 
 // Add custom asset path service
 builder.Services.AddScoped<ICustomAssetPathService, CustomAssetPathService>();
+builder.Services.AddWalletFeatures();
 
 // Billing: register the no-op default. A private billing plugin can replace this
 // by registering its own IBillingService implementation via IHostingStartup
@@ -296,6 +295,8 @@ builder.Services.Configure<StaticFileOptions>(options =>
     options.ContentTypeProvider = provider;
 });
 
+auth.AddWalletLinkVerification(builder.Configuration);
+auth.AddWalletLogin(builder.Configuration);
 var app = builder.Build();
 
 try
@@ -315,6 +316,16 @@ if (!app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseRouting();
+app.Use(async (context, next) =>
+{
+    var features = context.RequestServices.GetRequiredService<FeatureFlags>();
+    if (!features.AllowsRequest(context.Request.Path, context.Request.Method))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+    await next();
+});
 
 app.UseStaticFiles();
 
@@ -368,6 +379,7 @@ app.UseResponseCaching();
 app.UseCookiePolicy();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 app.UseAntiforgery();
 
 app.MapRazorComponents<App>()

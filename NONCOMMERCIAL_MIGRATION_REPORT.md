@@ -1,80 +1,88 @@
 # Non-commercial fork migration report
 
-Date: 2026-12-02
+## Baseline and status
 
-## Status
+This branch ports the major non-commercial wallet, claiming and social features for
+testing; it is not a production release. The comparison used BadgeFed main at
+`e2c41486c746f57749d3e5fa932e8bee213e79f7`, community-credentials at
+`1b09dd777e1458ed50a96c80e1b499a225825678`, and the fork's uncommitted manual import
+changes. Their common ancestor is `3d453c3f5ccd95c20468ad8032d425b2e062aaff`.
+The fork was not modified by the migration. Both projects target .NET 10.
 
-**The feature migration is not complete.** This report is the only change committed on
-`migration/noncommercial-features`; the branch does not yet contain the wallet, social,
-claiming, or email-import implementation. Do not treat it as a release or enable any
-of those features based on this report.
+| Area | Branch changes and important differences from main |
+| --- | --- |
+| Wallet | Provider login, profile and ActivityPub actor/inbox, identity links, sync, visibility, management, wallet administration and WebFinger integration. Uses a separate wallet database. |
+| Manual imports | Verified email for recipient matching only; paste/upload OB2 or OB3 JSON or VC-JWT into the wallet. Imports are separate from federation, hidden by default, and labelled as not issuer-verified. |
+| Claiming | Profile ownership and wallet-based badge claiming. |
+| Social | Native badge replies, likes and image handling for wallet identities, social delivery jobs and moderation; existing Mastodon interactions remain a separate path. |
+| General improvements | Federation helpers, job and analytics processing, Sessionize import, administrative views, export and related UX changes, and a SQLite badge-record foreign-key repair migration. |
+| Issuance | Retains upstream Open Badges 3 signing, credential and issuer endpoints; manual imports do not issue credentials. |
+| OIDC | Dormant fork broker source is included but **not registered or exposed**. It is not a functional feature and requires further integration and security review. |
+| Payments | No fork Stripe implementation, charging pages, billing settings or commercial migrations were ported. Pre-existing upstream no-op billing interfaces and hooks remain as requested. |
 
-The comparison used BadgeFed main at `e2c41486c746f57749d3e5fa932e8bee213e79f7`
-and community-credentials at `1b09dd777e1458ed50a96c80e1b499a225825678`,
-plus the fork's uncommitted email-import changes. Their common ancestor is
-`3d453c3f5ccd95c20468ad8032d425b2e062aaff`. No fork changes were modified.
+This is not a guarantee that every non-commercial fork change was migrated: review
+the remaining fork diff and dormant OIDC before claiming exhaustive parity.
 
-An experimental port exists only in the agent's isolated session workspace. It is
-incomplete and is not part of this branch. Its application build succeeded on Windows,
-but the build does not verify federation, UI, feature-flag behavior, or compatibility.
-The WSL checkout has no .NET SDK installed.
+## Feature switches
 
-## Scope and comparison
+The following configuration keys default to `false`. Environment variables use
+double underscores, for example `Features__Wallet=true`. Set them in deployment
+configuration and restart the application; there is no database/admin toggle.
 
-| Area | Fork capability | Migration considerations |
-| --- | --- | --- |
-| Wallet | External-provider login, wallet actor/inbox, badge sync, profile links, visibility, administration | Port the identity, storage, routes, UI, discovery, worker and account-deletion paths together. Preserve upstream actor URLs and badge federation. |
-| Email imports | Uncommitted email verification and manual OB2/OB3 JSON/VC-JWT import | Bring the uncommitted files as well as tracked files. Imports are recipient-matched, not issuer-verified; they remain separate from ActivityPub and hidden by default. |
-| Social | Native badge replies, images and likes for GitHub/LinkedIn; Mastodon API path for Mastodon users | Native publishing is already default-off through `NativeSocial:Enabled` in the fork. Retain the Mastodon path and do not silently substitute wallet identities when remote calls fail. |
-| Claiming | Profile ownership checks and claim flow | Depends on wallet login and profile matching; gate UI and endpoints together. |
-| OIDC | OpenIddict broker code and independent storage | Fork code exists but its registration method is not called in the fork's current `Program.cs`. Do not describe it as active or enable it accidentally; assess security and operational requirements before wiring it. |
-| Issuance | Upstream now has Open Badges 3 credential, issuer, achievement and key endpoints and signed VC-JWT issuance | Preserve upstream implementation and its tests. The fork's manual import is a separate feature and is not equivalent to upstream issuance. |
-| Other changes | Sessionize import, analytics queue, job processing, federation helpers and administrative UX | Review each diff against the common ancestor and upstream; do not overwrite newer upstream changes wholesale. |
-| Payments | Fork contains Stripe, billing settings, subscriptions, migrations and related screens | Do not port these. At the user's direction, preserve the pre-existing upstream no-op billing interface and hooks for compatibility. |
+| Key | Effect and dependency |
+| --- | --- |
+| `Features:Wallet` | Wallet UI, actor, authentication callbacks, discovery and administration. |
+| `Features:WalletImports` | Email verification and manual imports; requires wallet. Existing imports are not publicly displayed while disabled. |
+| `Features:WalletSync` | Wallet badge synchronization; requires wallet. |
+| `Features:Claiming` | Claim UI and endpoints; requires wallet. |
+| `NativeSocial:Enabled` | Enables the existing native-social subsystem; requires wallet. |
+| `Features:SocialReplies` | Native social reply creation; requires wallet and native social. |
+| `Features:SocialLikes` | Native social likes; requires wallet and native social. |
+| `Features:SocialImages` | Native social image uploads; also requires native replies. |
 
-Both trees target .NET 10 despite older fork contributor guidance mentioning .NET 9.
-Upstream main includes additional Open Badges and ActivityPub testing projects that must
-not be removed when applying fork changes.
+For example, enable the wallet and imports with `Features__Wallet=true` and
+`Features__WalletImports=true`. For native replies add `NativeSocial__Enabled=true`
+and `Features__SocialReplies=true`; enable likes and images separately. Disabling
+the write switches does not delete data: read/deletion paths can remain available.
+Mastodon API interactions are not switched off by the native-social switches.
+Existing upstream issuance and federation must remain usable with new switches off.
 
-## Feature-flag requirements
+Configure at least one wallet login provider using the existing `GitHubConfig`,
+`LinkedInConfig` or `GoogleConfig` credentials, or the Mastodon login setup. Add the
+appropriate `/signin-wallet-*` callback URLs to the providers. Configure email
+delivery through `EmailSettings` and persist/share ASP.NET Data Protection keys across
+restarts and instances before enabling imports. Verification uses an eight-digit
+code, a ten-minute lifetime, five attempts, and three sends per user/address per
+15 minutes. A failed delivery is reported rather than silently verifying an email.
 
-Use explicit configuration with documented defaults and dependencies. A sensible
-compatibility baseline is default-off for newly ported wallet, email import, claiming,
-and native social functionality. A disabled feature must not merely hide a link:
-check direct endpoints, OAuth callbacks, public actor and WebFinger discovery, background
-workers, user interface, and authorization. Preserve existing upstream Mastodon and
-badge federation behavior with all new flags disabled.
+Imports require an embedded badge/achievement and a recipient email match, including
+supported salted SHA-256 identities. Import is **not** signature, issuer, revocation
+or full-schema verification; do not treat it as proof of issuance. It does not fetch
+all badges assigned to an address from external issuers.
 
-Wallet-dependent features should fail configuration validation or remain unavailable
-when the wallet is disabled. In particular, do not expose OIDC routes without its
-required services or silently enable a broker from copied source. Ensure activity
-delivery and deletion semantics remain correct when features are turned off after use.
+## Verification and release gates
 
-## Validation and release gates
+- Windows .NET build and local automated checks: 38 wallet import checks, 167 social
+  smoke checks, and 24 targeted upstream Open Badges/ActivityPub, migration and
+  feature-switch tests passed. Smoke tests use local fixtures, not real services.
+- Feature-switch unit tests exercise dependencies and the middleware's route decision,
+  not an exhaustive HTTP, browser, OAuth or long-lived Blazor circuit test.
+- Real email delivery, OAuth providers, live federation, social delivery retries,
+  moderation and image handling have not been verified. Test these and existing
+  Mastodon workflows before production.
+- Back up and test migrations on representative existing databases. Migration 2.4.0
+  rebuilds `BadgeRecord` to repair the malformed foreign key. Test custom
+  indexes/triggers and issuer/wallet slug collisions.
+- Build output reports existing package advisories, including Magick.NET 14.7.0.
+  Review and remediate dependencies independently before deployment.
+- The WSL checkout has no .NET SDK; automated validation was run in the Windows
+  migration workspace, not in WSL.
 
-- Run upstream Open Badges 3 and ActivityPub tests, plus build and existing fork
-  social and wallet-import smoke tests against the port.
-- Test flag combinations and direct requests, including WebFinger, wallet actor/inbox,
-  OAuth callbacks, claim routes and social write endpoints.
-- Test existing badge issuance, verification, acceptance, signed VC-JWT and Mastodon
-  interactions with the new features disabled.
-- Verify email expiry, attempt and send limits, delivery failures, private-by-default
-  imports, public labels, and per-user access. Configure persistent shared Data
-  Protection keys and email delivery for deployments that enable email imports.
-- Exercise real federation, delivery retries, image handling, moderation and deletion
-  before considering the native social feature production-ready. Local smoke tests
-  alone do not establish interoperability.
-- Confirm wallet/issuer slug collision handling and database migration/backups for
-  existing deployments.
-- Check that no `BadgeFed.CommunityCredentials` namespace or fork Stripe implementation
-  appears in the upstream application.
+## Synchronizing back to the fork
 
-## Future synchronization back to the fork
-
-Do not merge the fork wholesale into BadgeFed or copy its older versions of upstream
-Open Badges files over main. Once the upstream migration is reviewed, synchronize
-back by reconciling upstream namespaces, routes, configuration defaults, database
-migrations and tests with the fork's existing wallet databases and identities.
-Data Protection purpose strings, cookie/authentication schemes, actor URLs and stored
-identifiers may be compatibility contracts even when namespaces change. Plan and test
-any required data conversion; renaming C# namespaces alone is not a data migration.
+Reconcile routes, namespace changes, feature defaults, storage and migrations rather
+than copying older fork versions over upstream Open Badges files. The email-verification
+Data Protection purpose string retains its original fork name as a compatibility
+contract; cookie/authentication schemes, actor URLs and stored identifiers may also
+be contracts. Verify existing wallet data, key persistence, recipient identity and
+account-deletion semantics before switching an existing deployment.

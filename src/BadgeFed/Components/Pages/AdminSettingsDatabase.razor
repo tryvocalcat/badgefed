@@ -220,6 +220,7 @@
                     <select @bind="selectedDatabase">
                         <option value="main">Main Database</option>
                         <option value="analytics">Analytics Database</option>
+                        <option value="oidc">OIDC Database</option>
                     </select>
                 </div>
             </div>
@@ -671,10 +672,21 @@
 
     private System.Data.SQLite.SQLiteConnection GetSelectedDbConnection()
     {
-        if (selectedDatabase == "analytics")
-            return AnalyticsDbService.GetConnection();
-        return LocalDbService.GetConnection();
+        return selectedDatabase switch
+        {
+            "analytics" => AnalyticsDbService.GetConnection(),
+            "oidc" => new System.Data.SQLite.SQLiteConnection(
+                $"Data Source={BadgeFed.Services.LocalDbService.GetDbPath("oidc.db")};Version=3;"),
+            _ => LocalDbService.GetConnection()
+        };
     }
+
+    private string SelectedDatabaseName => selectedDatabase switch
+    {
+        "analytics" => "Analytics",
+        "oidc" => "OIDC",
+        _ => "Main"
+    };
 
     private void ExecuteSql()
     {
@@ -691,7 +703,7 @@
             command.ExecuteNonQuery();
 
             SqlResult = "SQL executed successfully.";
-            sqlSuccessMessage = $"SQL command executed successfully on {(selectedDatabase == "analytics" ? "Analytics" : "Main")} database.";
+            sqlSuccessMessage = $"SQL command executed successfully on {SelectedDatabaseName} database.";
         }
         catch (Exception ex)
         {
@@ -726,7 +738,7 @@
             }
 
             SqlResult = System.Text.Json.JsonSerializer.Serialize(result, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
-            sqlSuccessMessage = $"SQL query executed successfully on {(selectedDatabase == "analytics" ? "Analytics" : "Main")} database.";
+            sqlSuccessMessage = $"SQL query executed successfully on {SelectedDatabaseName} database.";
         }
         catch (Exception ex)
         {

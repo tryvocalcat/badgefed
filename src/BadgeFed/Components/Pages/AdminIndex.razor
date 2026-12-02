@@ -2,6 +2,7 @@
 @page "/register/"
 
 @using BadgeFed.Models
+@using BadgeFed.Social
 @using System.IO
 
 @inject NavigationManager NavigationManager
@@ -10,6 +11,8 @@
 @inject CurrentUser CurrentUser
 @inject OpenRegistrationService OpenRegistrationService
 @inject FederationAnalyticsService AnalyticsService
+@inject SocialStore SocialStore
+@inject ILogger<AdminIndex> Logger
 @rendermode InteractiveServer
 
 @layout BadgeFed.Components.Layouts.AdminLayout
@@ -282,7 +285,11 @@
                         <span>@(IsSystemAdmin ? "Last Comments" : "Comments on Your Badges")</span>
                     </span>
                 </h2>
-                @if (lastComments.Count == 0)
+                @if (lastCommentsError)
+                {
+                    <p class="has-text-danger">Could not load comments. Refresh the dashboard to try again.</p>
+                }
+                else if (lastComments.Count == 0)
                 {
                     <p class="has-text-grey">No comments yet.</p>
                 }
@@ -297,7 +304,7 @@
                             : timeSpan.TotalDays < 7 ? $"{(int)timeSpan.TotalDays}d ago"
                             : $"{(int)(timeSpan.TotalDays / 7)}w ago";
                         
-                        var authorHandle = ExtractActivityPubHandle(comment.AuthorId);
+                        var authorHandle = BadgeFed.Core.ActivityPubHelper.GetHandleFromActorUrl(comment.AuthorId) ?? "Unknown author";
                         
                         <div class="mb-3 pb-3" style="border-bottom: 1px solid #f5f5f5;">
                             <p class="is-size-7 has-text-grey-dark mb-1"><strong>@authorHandle</strong></p>
@@ -618,7 +625,8 @@
     private List<RecentActivityLog> recentActivityLogs = [];
     private string recentActivityError = "";
     
-    private List<CommentItem> lastComments = [];
+    private IReadOnlyList<RecentBadgeComment> lastComments = [];
+    private bool lastCommentsError;
     private List<BadgeRecord> lastAccepted = [];
     private List<BadgeRecord> lastReceivedExternal = [];
 
@@ -714,9 +722,11 @@
         }
 
         try {
-            lastComments = GetLastComments(5, IsSystemAdmin ? null : CurrentOwnerGroupId);
+            lastComments = SocialStore.RecentBadgeComments(LocalDbService, NavigationManager.ToAbsoluteUri(NavigationManager.Uri).Host,
+                5, IsSystemAdmin ? null : CurrentOwnerGroupId);
         } catch (Exception ex) {
-            lastComments = new List<CommentItem>();
+            Logger.LogError(ex, "Could not load recent badge comments");
+            lastCommentsError = true;
         }
 
         try {
@@ -834,47 +844,6 @@
         }
 
         return string.Empty;
-    }
-
-    private List<CommentItem> GetLastComments(int limit, string? ownerGroupId = null)
-    {
-        var comments = new List<CommentItem>();
-        using var connection = LocalDbService.GetConnection();
-        connection.Open();
-
-        var command = connection.CreateCommand();
-        command.CommandText = ownerGroupId == null
-            ? @"
-            SELECT Id, NoteId, AuthorId, CreatedAt FROM BadgeRecordComment 
-            ORDER BY CreatedAt DESC 
-            LIMIT @Limit"
-            : @"
-            SELECT c.Id, c.NoteId, c.AuthorId, c.CreatedAt
-            FROM BadgeRecordComment AS c
-            INNER JOIN BadgeRecord AS br ON c.BadgeRecordId = br.Id
-            INNER JOIN Badge AS b ON br.BadgeId = b.Id
-            WHERE b.OwnerId = @OwnerId
-            ORDER BY c.CreatedAt DESC
-            LIMIT @Limit";
-        command.Parameters.AddWithValue("@Limit", limit);
-        if (ownerGroupId != null)
-        {
-            command.Parameters.AddWithValue("@OwnerId", ownerGroupId);
-        }
-
-        using var reader = command.ExecuteReader();
-        while (reader.Read())
-        {
-            comments.Add(new CommentItem
-            {
-                Id = reader.GetInt64(0),
-                NoteId = reader.GetString(1),
-                AuthorId = reader.GetString(2),
-                CreatedAt = DateTime.Parse(reader.GetString(3))
-            });
-        }
-
-        return comments;
     }
 
     private List<BadgeRecord> GetLastAcceptedBadges(int limit, string? ownerGroupId = null)
@@ -1002,37 +971,9 @@
         }
     }
 
-    private class CommentItem
-    {
-        public long Id { get; set; }
-        public string NoteId { get; set; } = "";
-        public string AuthorId { get; set; } = "";
-        public DateTime CreatedAt { get; set; }
-    }
-
     private long GetDistributionCount(string eventType)
     {
         return distributionCounts.TryGetValue(eventType, out var count) ? count : 0;
-    }
-
-    private string ExtractActivityPubHandle(string authorUrl)
-    {
-        try
-        {
-            var uri = new Uri(authorUrl);
-            // Extract username from path like /users/mapache
-            var pathParts = uri.PathAndQuery.Split('/', StringSplitOptions.RemoveEmptyEntries);
-            var username = pathParts.Length >= 2 && pathParts[0] == "users" ? pathParts[1] : "unknown";
-            
-            // Get domain from host
-            var domain = uri.Host;
-            
-            return $"@{username}@{domain}";
-        }
-        catch
-        {
-            return "@unknown";
-        }
     }
 
     private string ExtractIssuerName(string issuerUrl)

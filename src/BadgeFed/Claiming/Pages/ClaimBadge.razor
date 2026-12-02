@@ -1,0 +1,454 @@
+@page "/claim/{BadgeId:long}"
+@using System.Security.Claims
+@using BadgeFed.Claiming.Services
+@using BadgeFed.Wallet.Core
+@using BadgeFed.Wallet.Identity
+@using Markdig
+@using Microsoft.AspNetCore.Components.Authorization
+@rendermode InteractiveServer
+@inject LocalScopedDb Db
+@inject BadgeClaimService ClaimService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager Nav
+@inject IConfiguration Config
+
+<PageTitle>@(_badge != null ? $"Claim {_badge.Title}" : "Claim your badge")</PageTitle>
+
+<div class="claim-page">
+    <div class="claim-card">
+        @if (_step == Step.Loading)
+        {
+            <p class="claim-muted claim-center">Loading…</p>
+        }
+        else if (_step == Step.BadgeMissing)
+        {
+            <div class="claim-result">
+                <div class="claim-result-icon is-error"><i class="fas fa-question"></i></div>
+                <h1 class="claim-title">Badge not found</h1>
+                <p class="claim-muted">This link doesn't point to a badge on this site. Please check the link you received.</p>
+            </div>
+        }
+        else
+        {
+            <ol class="claim-steps" aria-label="Progress">
+                <li class="@StepClass(1)"><span class="claim-step-dot">@(CurrentStepNumber > 1 ? "✓" : "1")</span><span>Sign in</span></li>
+                <li class="@StepClass(2)"><span class="claim-step-dot">@(CurrentStepNumber > 2 ? "✓" : IsErrorStep ? "!" : "2")</span><span>Confirm</span></li>
+                <li class="@StepClass(3)"><span class="claim-step-dot">@(CurrentStepNumber >= 3 ? "✓" : "3")</span><span>Done</span></li>
+            </ol>
+
+            <div class="claim-hero">
+                @if (!string.IsNullOrEmpty(BadgeImage))
+                {
+                    <img class="claim-badge-img" src="@BadgeImage" alt="@(_record?.ImageAltText ?? _badge!.ImageAltText ?? _badge!.Title)" />
+                }
+                <h2 class="claim-badge-title">@(_record?.Title ?? _badge!.Title)</h2>
+                @if (_issuer != null)
+                {
+                    <p class="claim-issuer">Issued by <a href="@_issuer.Uri" target="_blank" rel="noopener">@_issuer.FullName</a></p>
+                }
+            </div>
+
+            @switch (_step)
+            {
+                case Step.LinkedInUnavailable:
+                    <div class="claim-result">
+                        <h1 class="claim-title">Claiming isn't available yet</h1>
+                        <p class="claim-muted">Sign-in with LinkedIn isn't enabled on this site. Please use the acceptance link from your badge email, or contact the issuer.</p>
+                    </div>
+                    break;
+
+                case Step.SignIn:
+                    <div class="claim-body">
+                        <h1 class="claim-title">Claim your @BadgeKind</h1>
+                        <p class="claim-lead">Sign in with LinkedIn and we'll find the @BadgeKind that was issued to your profile.</p>
+
+                        @if (!string.IsNullOrEmpty(_otherProviderName))
+                        {
+                            <div class="claim-note">
+                                You're signed in with @_otherProviderName, but this @BadgeKind is claimed with LinkedIn.
+                            </div>
+                        }
+
+                        <a class="claim-linkedin-btn" href="@LoginUrl" data-enhance-nav="false">
+                            <span class="claim-linkedin-icon">@((MarkupString)WalletLinkIcons.Svg("linkedin"))</span>
+                            Continue with LinkedIn
+                        </a>
+
+                        <p class="claim-fineprint">
+                            <i class="fas fa-lock"></i>
+                            We only read your name and public profile link to match your @BadgeKind. We never post on your behalf.
+                        </p>
+                    </div>
+                    break;
+
+                case Step.Found:
+                    <div class="claim-body">
+                        <h1 class="claim-title">We found your @BadgeKind@(string.IsNullOrEmpty(FirstName) ? "" : $", {FirstName}")!</h1>
+                        <p class="claim-lead">Confirm the name to show on it and you're done.</p>
+
+                        <div class="claim-identity">
+                            @if (!string.IsNullOrEmpty(_avatarUrl))
+                            {
+                                <img src="@_avatarUrl" alt="" />
+                            }
+                            else
+                            {
+                                <span class="claim-identity-icon">@((MarkupString)WalletLinkIcons.Svg("linkedin"))</span>
+                            }
+                            <div>
+                                <div class="claim-identity-label"><i class="fas fa-check-circle"></i> Verified with LinkedIn</div>
+                                <div class="claim-identity-url">@DisplayUrl(_profileUrl)</div>
+                            </div>
+                        </div>
+
+                        <details class="claim-details">
+                            <summary>About this @BadgeKind</summary>
+                            @if (!string.IsNullOrWhiteSpace(_record!.Description))
+                            {
+                                <p>@_record.Description</p>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(_record.EarningCriteria))
+                            {
+                                <h3>Earning criteria</h3>
+                                <div class="claim-markdown">@((MarkupString)Markdown.ToHtml(_record.EarningCriteria))</div>
+                            }
+                            <p class="claim-muted">Issued on @_record.IssuedOn.ToShortDateString()</p>
+                        </details>
+
+                        <label class="claim-label" for="claim-name">Name on your @BadgeKind</label>
+                        <input id="claim-name" class="claim-input" @bind="_name" @bind:event="oninput" placeholder="Your full name" />
+
+                        @if (!string.IsNullOrEmpty(_acceptError))
+                        {
+                            <div class="claim-error">@_acceptError</div>
+                        }
+
+                        <button class="claim-primary-btn" @onclick="AcceptAsync" disabled="@(_busy || string.IsNullOrWhiteSpace(_name))">
+                            @if (_busy)
+                            {
+                                <span class="claim-spinner"></span><span>Accepting…</span>
+                            }
+                            else
+                            {
+                                <span>Accept @BadgeKind</span>
+                            }
+                        </button>
+                        <p class="claim-fineprint">By accepting, I certify I completed the earning criteria.</p>
+                        <p class="claim-switch"><a href="@SwitchAccountUrl" data-enhance-nav="false">Not you? Use a different account</a></p>
+                    </div>
+                    break;
+
+                case Step.Accepted:
+                    <div class="claim-result">
+                        <div class="claim-result-icon is-success"><i class="fas fa-check"></i></div>
+                        <h1 class="claim-title">@BadgeKindTitle accepted!</h1>
+                        <p class="claim-muted">It's being published now and will be ready to view in a few moments.</p>
+                        <div class="claim-actions">
+                            @if (!string.IsNullOrEmpty(_record?.NoteId))
+                            {
+                                <a class="claim-primary-btn" href="@_record.NoteId">View your @BadgeKind</a>
+                            }
+                            <a class="claim-secondary-btn" href="/wallet" data-enhance-nav="false">Open my wallet</a>
+                        </div>
+                    </div>
+                    break;
+
+                case Step.AlreadyAccepted:
+                    <div class="claim-result">
+                        <div class="claim-result-icon is-success"><i class="fas fa-check"></i></div>
+                        <h1 class="claim-title">You already have this @BadgeKind</h1>
+                        <p class="claim-muted">It was accepted earlier and is part of your collection.</p>
+                        <div class="claim-actions">
+                            <a class="claim-primary-btn" href="@_record!.NoteId">View your @BadgeKind</a>
+                            <a class="claim-secondary-btn" href="/wallet" data-enhance-nav="false">Open my wallet</a>
+                        </div>
+                    </div>
+                    break;
+
+                case Step.Processing:
+                    <div class="claim-result">
+                        <div class="claim-result-icon is-info"><i class="fas fa-hourglass-half"></i></div>
+                        <h1 class="claim-title">Almost there</h1>
+                        <p class="claim-muted">Your @BadgeKind was accepted and is being signed and published. Please check back in a few moments.</p>
+                        <div class="claim-actions">
+                            <a class="claim-secondary-btn" href="@Nav.Uri" data-enhance-nav="false">Refresh</a>
+                        </div>
+                    </div>
+                    break;
+
+                case Step.NoProfileUrl:
+                    <div class="claim-result">
+                        <div class="claim-result-icon is-error"><i class="fas fa-exclamation"></i></div>
+                        <h1 class="claim-title">We couldn't read your LinkedIn profile</h1>
+                        <p class="claim-muted">
+                            LinkedIn signed you in but didn't share your public profile link, so we can't match it to a @BadgeKind.
+                            Please use the acceptance link from your badge email, or contact the issuer.
+                        </p>
+                        <div class="claim-actions">
+                            <a class="claim-secondary-btn" href="@SwitchAccountUrl" data-enhance-nav="false">Try again</a>
+                            @if (_issuer?.Uri != null)
+                            {
+                                <a class="claim-secondary-btn" href="@_issuer.Uri" target="_blank" rel="noopener">Contact the issuer</a>
+                            }
+                        </div>
+                    </div>
+                    break;
+
+                case Step.NotFound:
+                    <div class="claim-result">
+                        <div class="claim-result-icon is-error"><i class="fas fa-search"></i></div>
+                        <h1 class="claim-title">No @BadgeKind found for you</h1>
+                        <p class="claim-muted">
+                            We couldn't find this @BadgeKind issued to
+                            <strong>@DisplayUrl(_profileUrl)</strong>.
+                        </p>
+                        <ul class="claim-reasons">
+                            <li>It may have been issued to a different LinkedIn account or to your email. Check your inbox for the acceptance link.</li>
+                            <li>The issuer may have used a slightly different profile link. Ask them to confirm it.</li>
+                        </ul>
+                        <div class="claim-actions">
+                            <a class="claim-secondary-btn" href="@SwitchAccountUrl" data-enhance-nav="false">Use a different LinkedIn account</a>
+                            @if (_issuer?.Uri != null)
+                            {
+                                <a class="claim-secondary-btn" href="@_issuer.Uri" target="_blank" rel="noopener">Contact the issuer</a>
+                            }
+                        </div>
+                    </div>
+                    break;
+            }
+        }
+    </div>
+</div>
+
+<style>
+    .claim-page { max-width: 560px; margin: 0 auto; padding: 2rem 1rem 3rem; }
+    .claim-card { background: #fff; border-radius: 20px; box-shadow: 0 10px 40px rgba(17,24,39,.08); padding: 2rem 1.75rem; }
+    .claim-center { text-align: center; }
+    .claim-muted { color: #6b7280; }
+
+    .claim-steps { display: flex; justify-content: space-between; list-style: none; margin: 0 0 1.75rem; padding: 0; position: relative; }
+    .claim-steps::before { content: ""; position: absolute; top: 14px; left: 12%; right: 12%; height: 2px; background: #e5e7eb; }
+    .claim-steps li { flex: 1; display: flex; flex-direction: column; align-items: center; gap: .35rem; font-size: .8rem; font-weight: 600; color: #9ca3af; position: relative; }
+    .claim-step-dot { width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: #f3f4f6; border: 2px solid #e5e7eb; color: #9ca3af; font-size: .85rem; }
+    .claim-steps li.is-done { color: #059669; }
+    .claim-steps li.is-done .claim-step-dot { background: #10b981; border-color: #10b981; color: #fff; }
+    .claim-steps li.is-active { color: #4f46e5; }
+    .claim-steps li.is-active .claim-step-dot { background: #4f46e5; border-color: #4f46e5; color: #fff; box-shadow: 0 0 0 4px rgba(79,70,229,.15); }
+    .claim-steps li.is-error { color: #dc2626; }
+    .claim-steps li.is-error .claim-step-dot { background: #dc2626; border-color: #dc2626; color: #fff; }
+
+    .claim-hero { display: flex; flex-direction: column; align-items: center; text-align: center; margin-bottom: 1.5rem; }
+    .claim-badge-img { display: block; margin: 0 auto; width: 132px; height: 132px; object-fit: contain; filter: drop-shadow(0 8px 18px rgba(0,0,0,.12)); }
+    .claim-badge-title { font-size: 1.15rem; font-weight: 700; color: #111827; margin: .75rem 0 .25rem; }
+    .claim-issuer { color: #6b7280; font-size: .9rem; margin: 0; }
+    .claim-issuer a { color: #4f46e5; }
+
+    .claim-body, .claim-result { text-align: center; }
+    .claim-title { font-size: 1.5rem; font-weight: 800; color: #111827; margin: 0 0 .5rem; line-height: 1.25; }
+    .claim-lead { color: #4b5563; font-size: 1.02rem; margin: 0 0 1.5rem; }
+    .claim-note { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 10px; padding: .65rem .9rem; font-size: .9rem; margin-bottom: 1rem; }
+
+    .claim-linkedin-btn { display: flex; align-items: center; justify-content: center; gap: .7rem; width: 100%; padding: 1rem 1.2rem; border-radius: 14px; background: #0a66c2; color: #fff !important; font-size: 1.08rem; font-weight: 700; text-decoration: none; transition: filter .15s ease, box-shadow .15s ease, transform .06s ease; }
+    .claim-linkedin-btn:hover { filter: brightness(1.08); box-shadow: 0 10px 24px rgba(10,102,194,.32); transform: translateY(-1px); }
+    .claim-linkedin-icon { display: inline-flex; width: 24px; height: 24px; color: #fff; }
+    .claim-linkedin-icon svg { width: 24px; height: 24px; fill: currentColor; }
+
+    .claim-fineprint { color: #9ca3af; font-size: .82rem; margin: .9rem 0 0; }
+
+    .claim-identity { display: flex; align-items: center; gap: .75rem; text-align: left; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 12px; padding: .75rem 1rem; margin-bottom: 1rem; }
+    .claim-identity img { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }
+    .claim-identity-icon { display: inline-flex; width: 32px; height: 32px; color: #0a66c2; }
+    .claim-identity-icon svg { width: 32px; height: 32px; fill: currentColor; }
+    .claim-identity-label { font-weight: 700; color: #047857; font-size: .9rem; }
+    .claim-identity-url { color: #374151; font-size: .85rem; word-break: break-all; }
+
+    .claim-details { text-align: left; border: 1px solid #e5e7eb; border-radius: 12px; padding: .7rem 1rem; margin-bottom: 1.25rem; }
+    .claim-details summary { cursor: pointer; font-weight: 600; color: #374151; }
+    .claim-details h3 { font-size: .95rem; font-weight: 700; margin: .75rem 0 .25rem; }
+    .claim-details p { margin: .6rem 0 0; color: #374151; }
+    .claim-markdown { color: #374151; font-size: .95rem; }
+
+    .claim-label { display: block; text-align: left; font-weight: 600; color: #374151; margin-bottom: .35rem; }
+    .claim-input { width: 100%; padding: .8rem 1rem; border: 1px solid #d1d5db; border-radius: 10px; font-size: 1rem; }
+    .claim-input:focus { outline: none; border-color: #4f46e5; box-shadow: 0 0 0 3px rgba(79,70,229,.15); }
+
+    .claim-primary-btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; width: 100%; margin-top: 1.1rem; padding: .95rem 1.2rem; border: none; border-radius: 12px; background: linear-gradient(135deg,#6366f1,#a855f7); color: #fff !important; font-size: 1.05rem; font-weight: 700; cursor: pointer; text-decoration: none; }
+    .claim-primary-btn:disabled { opacity: .6; cursor: not-allowed; }
+    .claim-secondary-btn { display: inline-flex; align-items: center; justify-content: center; width: 100%; margin-top: .7rem; padding: .8rem 1.1rem; border-radius: 12px; border: 1px solid #d1d5db; background: #fff; color: #374151 !important; font-weight: 600; text-decoration: none; }
+    .claim-secondary-btn:hover { border-color: #9ca3af; }
+    .claim-actions { margin-top: 1.25rem; }
+    .claim-actions .claim-primary-btn { margin-top: 0; }
+
+    .claim-spinner { width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.5); border-top-color: #fff; border-radius: 50%; animation: claim-spin .7s linear infinite; }
+    @@keyframes claim-spin { to { transform: rotate(360deg); } }
+
+    .claim-error { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; border-radius: 10px; padding: .6rem .9rem; margin-top: .9rem; font-size: .9rem; text-align: left; }
+    .claim-switch { margin: .75rem 0 0; font-size: .85rem; }
+    .claim-switch a { color: #6b7280; text-decoration: underline; }
+
+    .claim-result-icon { width: 64px; height: 64px; margin: 0 auto 1rem; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1.6rem; color: #fff; }
+    .claim-result-icon.is-success { background: #10b981; }
+    .claim-result-icon.is-error { background: #ef4444; }
+    .claim-result-icon.is-info { background: #6366f1; }
+    .claim-reasons { text-align: left; color: #4b5563; font-size: .92rem; margin: 1rem 0 0; padding-left: 1.2rem; list-style: disc; }
+    .claim-reasons li { margin-bottom: .4rem; }
+</style>
+
+@code {
+    [Parameter] public long BadgeId { get; set; }
+
+    private enum Step
+    {
+        Loading,
+        BadgeMissing,
+        LinkedInUnavailable,
+        SignIn,
+        Found,
+        NotFound,
+        NoProfileUrl,
+        AlreadyAccepted,
+        Processing,
+        Accepted,
+    }
+
+    private Step _step = Step.Loading;
+    private Badge? _badge;
+    private BadgeFed.Models.Actor? _issuer;
+    private BadgeRecord? _record;
+
+    private string? _profileUrl;
+    private string? _displayName;
+    private string? _avatarUrl;
+    private string? _otherProviderName;
+
+    private string _name = string.Empty;
+    private bool _busy;
+    private string? _acceptError;
+
+    private string ClaimPath => $"/claim/{BadgeId}";
+    private string LoginUrl => $"/wallet/login/linkedin?returnUrl={Uri.EscapeDataString(ClaimPath)}";
+    private string SwitchAccountUrl => $"/wallet/logout?returnUrl={Uri.EscapeDataString(ClaimPath)}";
+
+    private string? BadgeImage => !string.IsNullOrWhiteSpace(_record?.Image) ? _record!.Image : _badge?.Image;
+    private string BadgeKind => string.IsNullOrWhiteSpace(_badge?.BadgeType) ? "badge" : _badge!.BadgeType!.ToLowerInvariant();
+    private string BadgeKindTitle => char.ToUpperInvariant(BadgeKind[0]) + BadgeKind[1..];
+    private string? FirstName => _displayName?.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+
+    private bool IsErrorStep => _step is Step.NotFound or Step.NoProfileUrl;
+
+    private int CurrentStepNumber => _step switch
+    {
+        Step.SignIn or Step.LinkedInUnavailable => 1,
+        Step.Accepted or Step.AlreadyAccepted => 3,
+        _ => 2,
+    };
+
+    private string StepClass(int number)
+    {
+        if (number < CurrentStepNumber || (number == 3 && CurrentStepNumber == 3)) return "is-done";
+        if (number == CurrentStepNumber) return IsErrorStep ? "is-error" : "is-active";
+        return string.Empty;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _badge = Db.GetBadgeDefinitionById(BadgeId);
+        if (_badge == null)
+        {
+            _step = Step.BadgeMissing;
+            return;
+        }
+
+        _issuer = Db.GetActorById(_badge.IssuedBy);
+
+        var linkedInConfigured = WalletLoginExtensions.GetConfiguredProviders(Config)
+            .Any(p => p.Key == "linkedin");
+
+        var principal = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+        var loginProvider = principal.Identity?.IsAuthenticated == true
+            ? principal.FindFirst(WalletLoginExtensions.LoginProviderClaim)?.Value
+            : null;
+
+        if (!string.Equals(loginProvider, "linkedin", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!string.IsNullOrEmpty(loginProvider))
+            {
+                _otherProviderName = WalletLoginExtensions.GetConfiguredProviders(Config)
+                    .FirstOrDefault(p => string.Equals(p.Key, loginProvider, StringComparison.OrdinalIgnoreCase))?.DisplayName
+                    ?? loginProvider;
+            }
+
+            _step = linkedInConfigured ? Step.SignIn : Step.LinkedInUnavailable;
+            return;
+        }
+
+        _profileUrl = principal.FindFirst(WalletLoginExtensions.LoginUrlClaim)?.Value;
+        _displayName = principal.FindFirst(WalletLoginExtensions.DisplayNameClaim)?.Value;
+        _avatarUrl = principal.FindFirst(WalletLoginExtensions.AvatarClaim)?.Value;
+
+        if (string.IsNullOrWhiteSpace(_profileUrl))
+        {
+            _step = Step.NoProfileUrl;
+            return;
+        }
+
+        var lookup = ClaimService.FindClaim(BadgeId, _profileUrl);
+        _record = lookup.Record;
+        _step = lookup.Status switch
+        {
+            BadgeClaimService.ClaimStatus.Pending => Step.Found,
+            BadgeClaimService.ClaimStatus.AlreadyAccepted => Step.AlreadyAccepted,
+            BadgeClaimService.ClaimStatus.Processing => Step.Processing,
+            _ => Step.NotFound,
+        };
+
+        if (_step == Step.Found)
+        {
+            _name = !string.IsNullOrWhiteSpace(_displayName) ? _displayName! : _record?.IssuedToName ?? string.Empty;
+        }
+    }
+
+    private async Task AcceptAsync()
+    {
+        if (_busy || _record == null || string.IsNullOrWhiteSpace(_profileUrl) || string.IsNullOrWhiteSpace(_name))
+        {
+            return;
+        }
+
+        _busy = true;
+        _acceptError = null;
+
+        try
+        {
+            var accepted = await ClaimService.AcceptAsync(_record.Id, _profileUrl, _name.Trim());
+            if (accepted == null)
+            {
+                _acceptError = "This badge can no longer be accepted. It may have been accepted already — refresh the page to check.";
+                return;
+            }
+
+            _record = accepted;
+            _step = Step.Accepted;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[ClaimBadge] accept failed for record {_record.Id}: {ex.Message}");
+            _acceptError = "Something went wrong while accepting your badge. Please try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string DisplayUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            return url ?? string.Empty;
+        }
+
+        var host = uri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? uri.Host[4..] : uri.Host;
+        return host + uri.AbsolutePath.TrimEnd('/');
+    }
+}

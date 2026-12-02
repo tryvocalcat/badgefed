@@ -73,6 +73,58 @@
 .bf-state-sub   { font-size:.83rem; line-height:1.6; }
 .bf-state-sub strong { color:#334155; }
 
+/* ── Wallet CTA banner ────────────────────────────── */
+.bf-wallet-cta {
+    margin:1.75rem auto 0; max-width:760px;
+    display:flex; align-items:center; gap:1.25rem;
+    padding:1.4rem 1.6rem; border-radius:18px;
+    background:linear-gradient(120deg,#eef2ff 0%,#ecfeff 100%);
+    border:1px solid #e0e7ff;
+}
+.bf-wallet-cta-icon {
+    flex-shrink:0; width:52px; height:52px; border-radius:14px;
+    display:flex; align-items:center; justify-content:center;
+    background:linear-gradient(135deg,#6366f1,#06b6d4); color:#fff;
+    font-size:1.35rem; box-shadow:0 6px 18px rgba(99,102,241,.28);
+}
+.bf-wallet-cta-body { flex:1; min-width:0; }
+.bf-wallet-cta-title {
+    font-size:1.02rem; font-weight:800; color:#0f172a;
+    letter-spacing:-.01em; margin-bottom:.2rem;
+}
+.bf-wallet-cta-copy { font-size:.83rem; color:#475569; line-height:1.6; }
+.bf-wallet-cta-copy strong { color:#334155; font-weight:600; }
+.bf-wallet-cta-actions { flex-shrink:0; display:flex; flex-direction:column; gap:.4rem; }
+.bf-wallet-btn {
+    display:inline-flex; align-items:center; gap:.45rem; white-space:nowrap;
+    background:linear-gradient(135deg,#6366f1,#7c3aed); color:#fff;
+    border:none; border-radius:11px; padding:.7rem 1.2rem; cursor:pointer;
+    font-size:.85rem; font-weight:700; font-family:inherit; text-decoration:none;
+    transition:opacity .15s, transform .15s; box-shadow:0 4px 14px rgba(99,102,241,.24);
+}
+.bf-wallet-btn:hover { opacity:.92; transform:translateY(-1px); color:#fff; }
+.bf-wallet-cta-sub { font-size:.72rem; color:#94a3b8; text-align:center; }
+.bf-wallet-cta-sub a { color:#6366f1; font-weight:600; text-decoration:none; }
+.bf-wallet-cta-sub a:hover { text-decoration:underline; }
+@@media (max-width:640px) {
+    .bf-wallet-cta { flex-direction:column; align-items:flex-start; text-align:left; }
+    .bf-wallet-cta-actions { width:100%; }
+    .bf-wallet-btn { width:100%; justify-content:center; }
+}
+
+/* ── Providers hint row ───────────────────────────── */
+.bf-providers-hint {
+    max-width:640px; margin:.9rem auto 0;
+    display:flex; align-items:center; justify-content:center;
+    flex-wrap:wrap; gap:.45rem; font-size:.75rem; color:#94a3b8;
+}
+.bf-provider-chip {
+    display:inline-flex; align-items:center; gap:.35rem;
+    padding:.25rem .6rem; border-radius:999px;
+    background:#f8fafc; border:1px solid #eef2f7; color:#64748b; font-weight:600;
+}
+.bf-provider-chip i { color:#6366f1; }
+
 .bf-loading-wrap { text-align:center; padding:4rem 1rem; color:#94a3b8; }
 .bf-loading-wrap i { font-size:1.6rem; display:block; margin-bottom:.7rem; color:#c7d2fe; }
 .bf-loading-title { font-size:.95rem; font-weight:600; color:#475569; margin-bottom:.25rem; }
@@ -192,7 +244,7 @@
         <div class="container">
             <span class="bf-page-lbl">Search</span>
             <h1 class="bf-page-title">Find <span class="bf-grad">Badges</span></h1>
-            <p class="bf-page-sub">Search badge grants across the federation by name or profile</p>
+            <p class="bf-page-sub">Search badge grants across the federation by name or profile — then claim the ones issued to you in your own wallet.</p>
 
             <div class="bf-search-wrap">
                 <form @onsubmit="SearchBadges" @onsubmit:preventDefault>
@@ -228,6 +280,33 @@
                         <p class="bf-search-hint">Try searching by name, @@username@@instance, or profile URL</p>
                     }
                 </form>
+
+                <div class="bf-providers-hint">
+                    <span>Badges can be issued to any of your profiles:</span>
+                    <span class="bf-provider-chip"><i class="fab fa-linkedin"></i> LinkedIn</span>
+                    <span class="bf-provider-chip"><i class="fab fa-mastodon"></i> Mastodon</span>
+                    <span class="bf-provider-chip"><i class="fab fa-github"></i> GitHub</span>
+                    <span class="bf-provider-chip"><i class="fas fa-envelope"></i> Email</span>
+                </div>
+            </div>
+
+            <div class="bf-wallet-cta">
+                <div class="bf-wallet-cta-icon"><i class="fas fa-wallet"></i></div>
+                <div class="bf-wallet-cta-body">
+                    <div class="bf-wallet-cta-title">Create a wallet to claim your badges</div>
+                    <div class="bf-wallet-cta-copy">
+                        Found a badge with your name on it? A free wallet gathers every credential
+                        <strong>issued to your LinkedIn, Mastodon, GitHub or email</strong> in one place —
+                        including <strong>pending badges waiting for you to accept</strong>. Verify your
+                        profiles once and new badges show up automatically.
+                    </div>
+                </div>
+                <div class="bf-wallet-cta-actions">
+                    <a class="bf-wallet-btn" href="/wallet">
+                        <i class="fas fa-plus-circle"></i> Create your wallet
+                    </a>
+                    <span class="bf-wallet-cta-sub">Already have one? <a href="/wallet">Open wallet</a></span>
+                </div>
             </div>
         </div>
     </div>
@@ -248,7 +327,10 @@
                 <div class="bf-state">
                     <i class="fas fa-search"></i>
                     <div class="bf-state-title">Ready to search</div>
-                    <div class="bf-state-sub">Enter a name or profile URL above to discover badge grants</div>
+                    <div class="bf-state-sub">
+                        Enter your name, a fediverse handle, or a profile URL above to discover badge grants.<br />
+                        Recognise one as yours? <strong>Create a wallet</strong> to claim it and keep every credential together.
+                    </div>
                 </div>
             }
             else if (badgeRecords == null || !badgeRecords.Any())
@@ -256,7 +338,10 @@
                 <div class="bf-state">
                     <i class="fas fa-certificate"></i>
                     <div class="bf-state-title">No badges found</div>
-                    <div class="bf-state-sub">No results for <strong>"@searchText"</strong> — try a different name or handle</div>
+                    <div class="bf-state-sub">
+                        No results for <strong>"@searchText"</strong> — try a different name or handle.<br />
+                        Expecting a badge? It may have been issued to another profile — a <strong>wallet</strong> collects badges across all of them.
+                    </div>
                 </div>
             }
             else

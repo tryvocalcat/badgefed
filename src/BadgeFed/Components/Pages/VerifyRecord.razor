@@ -1,4 +1,4 @@
-﻿@page "/view/grant/{noteIdParam}"
+@page "/view/grant/{noteIdParam}"
 @using ActivityPubDotNet.Core
 @using System.Text.Json
 @using Markdig
@@ -12,6 +12,10 @@
 @inject IJSRuntime JSRuntime
 @inject ICustomAssetPathService CustomAssetPathService
 @inject IConfiguration Configuration
+@inject BadgeFed.Social.SocialStore SocialStore
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@inject BadgeFed.Social.SocialIdentity SocialIdentity
+@inject ILoggerFactory LoggerFactory
 
 <HeadContent>
   <meta name="author" content="@badgeRecord!.IssuedBy" />
@@ -200,9 +204,31 @@
 .comment-content { font-size:.83rem; color:#475569; line-height:1.6; }
 .comment-media-wrap { margin-top:.6rem; display:flex; flex-wrap:wrap; gap:.4rem; }
 .comment-media { max-width:200px; max-height:150px; border-radius:8px; border:1px solid #e2e8f0; object-fit:cover; }
+.comment-skeleton-line {
+    height:.65rem; border-radius:4px; margin-bottom:.45rem;
+    background:linear-gradient(90deg,#e2e8f0 25%,#f8fafc 50%,#e2e8f0 75%);
+    background-size:200% 100%; animation:comment-shimmer 1.4s infinite linear;
+}
+.comment-skeleton-line.author { width:38%; }
+.comment-skeleton-line.body { width:92%; }
+.comment-skeleton-line.short { width:64%; margin-bottom:0; }
+.comment-load-message { display:flex; align-items:center; gap:.5rem; color:#94a3b8; font-size:.78rem; }
+.comment-load-message i { color:#cbd5e1; font-size:.8rem; }
+.comment-locked { display:flex; align-items:center; gap:.7rem; flex-wrap:wrap; }
+.comment-locked > i { color:#a5b4fc; font-size:.9rem; }
+.comment-locked-copy { display:flex; flex-direction:column; gap:.1rem; min-width:0; }
+.comment-locked-copy strong { font-size:.8rem; color:#334155; font-weight:700; }
+.comment-locked-copy span { font-size:.74rem; color:#94a3b8; }
+.comment-locked-cta {
+    margin-left:auto; background:#eef2ff; border:1px solid #ddd6fe; color:#5b53d6;
+    border-radius:8px; padding:.32rem .8rem; font-size:.72rem; font-weight:700;
+    cursor:pointer; font-family:inherit; white-space:nowrap; transition:background .15s, border-color .15s;
+}
+.comment-locked-cta:hover { background:#e0e7ff; border-color:#a5b4fc; }
+@@keyframes comment-shimmer { to { background-position:-200% 0; } }
 
-/* ── Mastodon interaction bar ─────────────────────── */
-.vr-interactions { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; margin-bottom:1.1rem; padding:.75rem 0; border-bottom:1px solid #f1f5f9; }
+/* ── Fediverse interaction bar ─────────────────────── */
+.vr-interactions { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; margin-bottom:.85rem; padding:.75rem 0; border-bottom:1px solid #f1f5f9; }
 .vr-interact-btn {
     display:inline-flex; align-items:center; gap:.35rem;
     background:#f8fafc; border:1px solid #e2e8f0; color:#64748b;
@@ -215,14 +241,62 @@
 .vr-interact-btn.boosted { background:#f0fdf4; border-color:#22c55e; color:#22c55e; }
 .vr-interact-btn:disabled { opacity:.5; cursor:not-allowed; }
 .vr-interact-btn .count { font-weight:700; }
-.vr-interact-btn.vr-interact-logout { margin-left:auto; color:#94a3b8; border-color:#e2e8f0; }
-.vr-interact-btn.vr-interact-logout:hover { color:#ef4444; border-color:#fca5a5; background:#fef2f2; }
-.vr-interact-separator { width:1px; height:20px; background:#e2e8f0; margin:0 .25rem; }
-.vr-interact-status { font-size:.72rem; color:#94a3b8; margin-left:auto; }
-.vr-interact-login { font-size:.78rem; color:#64748b; }
-.vr-interact-login a, .vr-interact-login button.vr-login-link { color:#6366f1; font-weight:600; text-decoration:none; background:none; border:none; cursor:pointer; font-size:inherit; font-family:inherit; padding:0; }
-.vr-interact-login a:hover, .vr-interact-login button.vr-login-link:hover { text-decoration:underline; }
-.vr-interact-alt { display:block; margin-top:.35rem; color:#94a3b8; font-size:.74rem; }
+
+/* Who you are acting as, once signed in. Links to the wallet to switch or sign out. */
+.vr-interact-identity {
+    display:inline-flex; align-items:center; gap:.4rem; margin-left:auto;
+    background:#f5f3ff; border:1px solid #ddd6fe; color:#5b53d6;
+    border-radius:999px; padding:.28rem .75rem; font-size:.72rem; font-weight:700;
+    max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+    text-decoration:none; transition:background .15s, border-color .15s;
+}
+.vr-interact-identity:hover { background:#ede9fe; border-color:#c4b5fd; color:#4c46c4; text-decoration:none; }
+.vr-interact-identity .vr-identity-chevron { font-size:.6rem; opacity:.65; }
+.vr-interact-status { font-size:.72rem; color:#64748b; font-weight:600; margin:0 0 1rem; }
+.vr-interact-status:empty { display:none; }
+
+/* ── Sign-in prompt ───────────────────────────────── */
+.vr-signin-card {
+    border:1px solid #e5e7f5; background:#fbfbfe; border-radius:14px;
+    padding:1rem 1.1rem; margin-bottom:1.1rem;
+}
+.vr-signin-card.pulse { animation:vr-signin-pulse 1.1s ease; }
+@@keyframes vr-signin-pulse {
+    0%, 100% { box-shadow:0 0 0 0 rgba(99,102,241,0); }
+    35%      { box-shadow:0 0 0 5px rgba(99,102,241,.18); border-color:#a5b4fc; }
+}
+.vr-signin-main { display:flex; align-items:center; justify-content:space-between; gap:1.25rem; flex-wrap:wrap; }
+.vr-signin-copy { display:flex; flex-direction:column; gap:.15rem; flex:1 1 260px; min-width:0; }
+.vr-signin-copy strong { font-size:.86rem; color:#0f172a; font-weight:700; }
+.vr-signin-copy span { font-size:.75rem; color:#64748b; }
+.vr-signin-btn {
+    display:inline-flex; align-items:center; gap:.5rem; padding:.6rem 1.15rem; border-radius:10px;
+    background:#6366f1; color:#fff !important; font-weight:700; font-size:.82rem; text-decoration:none;
+    border:none; cursor:pointer; white-space:nowrap; flex:0 0 auto; margin-left:auto;
+    transition:background .15s, transform .15s;
+}
+.vr-signin-btn:hover { background:#4f46e5; text-decoration:none; transform:translateY(-1px); }
+.vr-fedi-symbol { font-size:1.05em; line-height:1; }
+.vr-fedi-toggle {
+    margin-top:.9rem; display:inline-flex; align-items:center; gap:.4rem;
+    background:none; border:none; padding:0; cursor:pointer; font-family:inherit;
+    font-size:.75rem; font-weight:700; color:#8184e6; transition:color .15s;
+}
+.vr-fedi-toggle:hover { color:#4f46e5; }
+.vr-fedi-toggle::after { content:'▾'; font-size:.65rem; transition:transform .15s; }
+.vr-fedi-toggle[aria-expanded="true"]::after { transform:rotate(180deg); }
+.vr-fedi-panel { margin-top:.7rem; display:grid; gap:.45rem; }
+.vr-fedi-option {
+    display:flex; align-items:flex-start; gap:.65rem; text-align:left; width:100%;
+    background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:.6rem .8rem;
+    cursor:pointer; font-family:inherit; transition:border-color .15s, background .15s;
+}
+.vr-fedi-option:hover { border-color:#a5b4fc; background:#f8f7ff; }
+.vr-fedi-option > i { color:#8184e6; font-size:.85rem; margin-top:.15rem; width:16px; text-align:center; }
+.vr-fedi-option > span { display:flex; flex-direction:column; gap:.1rem; }
+.vr-fedi-option strong { font-size:.78rem; color:#334155; font-weight:700; }
+.vr-fedi-option small { font-size:.7rem; color:#94a3b8; line-height:1.45; }
+[hidden] { display:none !important; }
 
 /* ── Login modal ──────────────────────────────────── */
 .vr-login-modal {
@@ -318,10 +392,19 @@
 .vr-reply-upload:hover { background:#f1f5f9; }
 .vr-reply-preview { margin-top:.5rem; }
 .vr-reply-preview img { max-width:120px; max-height:80px; border-radius:6px; border:1px solid #e2e8f0; }
-.vr-reply-preview .remove-media {
-    display:inline-flex; align-items:center; gap:.2rem; margin-left:.5rem;
-    font-size:.7rem; color:#ef4444; cursor:pointer; background:none; border:none;
-}
+.vr-photo-row { display:flex; align-items:flex-start; flex-wrap:wrap; gap:.75rem; margin-top:.65rem; }
+.vr-photo-fields { flex:1 1 12rem; min-width:0; font-size:.8rem; color:#475569; }
+.vr-photo-fields label { display:block; font-weight:600; }
+.vr-photo-fields textarea { display:block; min-height:3.25rem; margin:.25rem 0; }
+.vr-photo-fields p { margin:.25rem 0; overflow-wrap:anywhere; }
+.vr-reply-header { display:flex; justify-content:space-between; align-items:flex-start; gap:.75rem; }
+.vr-reply-header time { display:block; }
+.vr-note-time { color:inherit; text-decoration:underline; text-underline-offset:.15em; }
+.vr-icon-button { display:inline-grid; place-items:center; min-width:2rem; min-height:2rem; padding:.25rem; background:transparent; color:#475569; border:0; border-radius:6px; cursor:pointer; }
+.vr-icon-button:hover { color:#b91c1c; background:#fef2f2; }
+.vr-icon-button:focus-visible, .vr-reply-upload:focus-visible, .vr-note-time:focus-visible { outline:2px solid #6366f1; outline-offset:2px; }
+.vr-delete-actions { margin-top:.5rem; font-size:.8rem; }
+.comment:target { outline:2px solid #818cf8; scroll-margin-top:5rem; }
 .vr-toast {
     position:fixed; top:20px; right:20px; background:#10b981; color:#fff;
     padding:12px 20px; border-radius:10px; font-weight:600; z-index:10000;
@@ -478,6 +561,9 @@
     .certificate-issuer, .certificate-date { text-align:center; }
     .certificate-verification { margin:0 1rem 1.5rem; }
     .certificate-qr-section { flex-direction:column; }
+    .vr-interact-identity { margin-left:0; }
+    .vr-signin-main { align-items:stretch; }
+    .vr-signin-btn { justify-content:center; width:100%; margin-left:0; }
 }
 
 @@media print {
@@ -521,7 +607,16 @@ else
                         <div class="vr-header-title">@badgeRecord.Title</div>
                         <div class="vr-header-sub">
                             Issued to <a href="@badgeRecord.IssuedToSubjectUri">@badgeRecord.IssuedToName</a>
-                            &nbsp;·&nbsp; @badgeRecord.IssuedOn.ToString("MMMM d, yyyy")
+                            &nbsp;·&nbsp;
+                            @if (Uri.TryCreate(badgeRecord.NoteId, UriKind.Absolute, out var badgeNoteUri)
+                                && badgeNoteUri.Scheme is "http" or "https")
+                            {
+                                <a class="vr-note-time" href="@badgeRecord.NoteId" title="Open the badge Note">@badgeRecord.IssuedOn.ToString("MMMM d, yyyy")</a>
+                            }
+                            else
+                            {
+                                @badgeRecord.IssuedOn.ToString("MMMM d, yyyy")
+                            }
                         </div>
                     </div>
                     @if (badge?.IsCertificate == true && !badgeRecord.IsExternal)
@@ -651,56 +746,133 @@ else
             @* ── Comments ──────────────────────────────────── *@
             @if (!badgeRecord.IsExternal)
             {
-                <div class="vr-comments">
+                <div class="vr-comments" id="comments">
+                    <input type="hidden" id="interactionCsrf" value="@Antiforgery.GetAndStoreTokens(HttpContextAccessor.HttpContext!).RequestToken" />
                     <div class="vr-comments-title"><i class="fas fa-comments"></i> Comments &amp; Interactions</div>
 
-                    @* ── Mastodon interaction buttons ── *@
+                    @* ── Interaction buttons ── *@
                     <div class="vr-interactions" id="interactionBar">
-                        <button class="vr-interact-btn" id="btnLike" onclick="doLike()" disabled>
+                        <button class="vr-interact-btn" id="btnLike" onclick="doLike()">
                             <i class="far fa-heart"></i> <span id="likeLabel">Like</span>
                         </button>
-                        <button class="vr-interact-btn" id="btnBoost" onclick="doBoost()" disabled>
+                        <button class="vr-interact-btn" id="btnBoost" onclick="doBoost()">
                             <i class="fas fa-retweet"></i> <span id="boostLabel">Boost</span>
                         </button>
-                        <div class="vr-interact-separator"></div>
-                        <span class="vr-interact-status" id="interactStatus"></span>
-                        <button class="vr-interact-btn vr-interact-logout" id="btnLogout" onclick="doLogout()" style="display:none;">
-                            <i class="fas fa-sign-out-alt"></i> Log out
-                        </button>
+                        <a class="vr-interact-identity" id="interactIdentity" href="/wallet" title="Open your wallet to switch accounts or sign out" hidden></a>
                     </div>
-                    <div id="interactLoginHint" class="vr-interact-login" style="display:none;">
-                        <i class="fas fa-info-circle"></i> <button class="vr-login-link" onclick="openLoginModal()">Log in with Mastodon</button> to like, boost, or comment directly.
-                        <span class="vr-interact-alt">Or <button class="vr-login-link" onclick="copyBadgeUrl()">copy the badge URL</button> and interact from your own Fediverse client.</span>
+                    <p class="vr-interact-status" id="interactStatus" role="status"></p>
+
+                    @* ── Sign-in prompt (hidden once the account is connected) ── *@
+                    <div id="interactLoginHint" class="vr-signin-card">
+                        <div class="vr-signin-main">
+                            <div class="vr-signin-copy">
+                                <strong id="interactPrimaryTitle">Sign in to like, boost and comment</strong>
+                                <span id="interactPrimarySub">Reply and like with Mastodon, LinkedIn or GitHub. Mastodon uses your existing account; LinkedIn and GitHub use your wallet identity.</span>
+                            </div>
+                            <a id="interactPrimaryCta" class="vr-signin-btn" href="/wallet">
+                                <i class="fas fa-wallet"></i> <span id="interactPrimaryLabel">Sign in</span>
+                            </a>
+                        </div>
+                        <button type="button" class="vr-fedi-toggle" id="fediToggle" aria-expanded="false" aria-controls="fediPanel" onclick="toggleFediPanel()">
+                            <span class="vr-fedi-symbol" aria-hidden="true">⁂</span> Prefer your own Fediverse app?
+                        </button>
+                        <div class="vr-fedi-panel" id="fediPanel" hidden>
+                            <button type="button" class="vr-fedi-option" onclick="copyBadgeUrl()">
+                                <i class="fas fa-link"></i>
+                                <span>
+                                    <strong>Copy this badge's address</strong>
+                                    <small>Paste it into your own app to reply, like or boost from there.</small>
+                                </span>
+                            </button>
+                        </div>
                     </div>
 
                     @* ── Reply form (shown when logged in) ── *@
                     <div class="vr-reply-form" id="replyForm" style="display:none;">
-                        <textarea id="replyContent" placeholder="Write a comment..."></textarea>
+                        <textarea id="replyContent" aria-label="Write a reply" placeholder="Write a reply..."></textarea>
                         <div class="vr-reply-preview" id="mediaPreview" style="display:none;"></div>
+                        <div id="photoEditor" class="vr-reply-preview" hidden>
+                            <div class="vr-photo-row">
+                                <img id="photoDraftPreview" alt="" />
+                                <div class="vr-photo-fields">
+                                    <label for="photoDescription">Alt text (required)</label>
+                                    <textarea id="photoDescription" rows="2" placeholder="Describe what’s in the photo" aria-describedby="photoHelp"></textarea>
+                                    <p id="photoHelp">Describe the photo for people who can’t see it.</p>
+                                    <p id="photoStatus" role="status"></p>
+                                    <button type="button" class="vr-reply-upload" id="attachPhoto">Attach photo</button>
+                                    <button type="button" class="vr-reply-upload" id="cancelPhoto">Remove</button>
+                                </div>
+                            </div>
+                        </div>
                         <div class="vr-reply-actions">
                             <div>
-                                <label class="vr-reply-upload" for="mediaUpload">
-                                    <i class="fas fa-image"></i> Photo
-                                </label>
-                                <input type="file" id="mediaUpload" accept="image/jpeg,image/png,image/gif,image/webp" style="display:none;" onchange="handleMediaUpload(this)" />
+                                <button type="button" class="vr-reply-upload" id="choosePhoto">
+                                    <i class="fas fa-image" aria-hidden="true"></i> Add photo
+                                </button>
+                                <input type="file" id="mediaUpload" accept="image/jpeg,image/png,image/webp" hidden />
                             </div>
-                            <button class="vr-reply-submit" id="btnReply" onclick="doReply()">
-                                <i class="fas fa-paper-plane"></i> Comment
+                            <button type="button" class="vr-reply-submit" id="btnReply" onclick="doReply()">
+                                <i class="fas fa-paper-plane" aria-hidden="true"></i> Post reply
                             </button>
                         </div>
                     </div>
-                    @if (comments == null || !comments.Any())
+                    <div id="pendingMastodonReplies" aria-live="polite"></div>
+                    @foreach (var reply in socialReplies)
+                    {
+                        <article class="comment-card comment" id="@(reply.OwnerId != 0 ? "reply-" + reply.Id.Split('/')[^1] : null)" data-social-reply-uri="@reply.Id">
+                            <div class="vr-reply-header">
+                                <div>
+                                    <a class="comment-author" href="@reply.Actor" rel="nofollow noopener">@reply.Name</a>
+                                    <a class="comment-date vr-note-time" href="@reply.Id" title="Open the reply Note">
+                                        <time datetime="@reply.Published.ToString("O")">@reply.Published.ToString("u")</time>
+                                    </a>
+                                </div>
+                                @if (reply.OwnerId != 0 && reply.OwnerId == nativeOwnerId)
+                                {
+                                    <button type="button" class="vr-icon-button" title="Delete reply" aria-label="Delete reply" aria-expanded="false" onclick="toggleReplyDelete(this)">
+                                        <i class="fas fa-trash-alt" aria-hidden="true"></i>
+                                    </button>
+                                }
+                            </div>
+                            <p style="white-space:pre-wrap">@reply.Text</p>
+                            @{ var liked = likedReplies.Contains(reply.Id); }
+                            <button type="button" class="vr-interact-btn @(liked ? "liked" : "")" data-reply-like="@reply.Id"
+                                    aria-pressed="@(liked ? "true" : "false")" onclick="toggleReplyLike(this)">
+                                <i class="@(liked ? "fas" : "far") fa-heart" aria-hidden="true"></i> <span>@(liked ? "Unlike reply" : "Like reply")</span>
+                            </button>
+                            @foreach (var image in reply.Images)
+                            {
+                                @if (reply.OwnerId != 0)
+                                {
+                                    <img src="@image.Url" alt="@image.Description" class="comment-media" loading="lazy" />
+                                }
+                                else
+                                {
+                                    <a href="@image.Url" rel="nofollow noopener noreferrer" target="_blank">@image.Description (remote image)</a>
+                                }
+                            }
+                            @if (reply.OwnerId != 0 && reply.OwnerId == nativeOwnerId)
+                            {
+                                <div class="vr-delete-actions" hidden>
+                                    <p>Delete this reply? Other servers may retain copies.</p>
+                                    <button type="button" class="vr-reply-upload" onclick="deleteNativeReply(this)">Delete</button>
+                                    <button type="button" class="vr-reply-upload" onclick="toggleReplyDelete(this)">Cancel</button>
+                                </div>
+                            }
+                        </article>
+                    }
+                    @if ((comments == null || !comments.Any()) && socialReplies.Count == 0)
                     {
                         <div class="vr-comments-empty">
                             <i class="far fa-comment-dots"></i>
                             <p>No comments yet. Be the first to comment!</p>
                         </div>
                     }
-                    else
+                    else if (comments?.Any() == true)
                     {
                         <script>
                             var comments = @((MarkupString)@JsonSerializer.Serialize(comments));
-                        
+
                             function getStatusUrl(originalUrl) {
                                 let url = new URL(originalUrl);
                                 let host = url.host;
@@ -708,56 +880,121 @@ else
                                 return "https://" + host + "/api/v1/statuses/" + id;
                             }
 
-                            document.addEventListener('DOMContentLoaded', function() {
-                                var commentsWrapper = document.querySelector(".comments-wrapper");
-                                if (comments && comments.length > 0) {
-                                    Promise.all(
-                                        comments.map(replyId => 
-                                            fetch(getStatusUrl(replyId), {
-                                                headers: { 'Content-Type': 'application/activity+json', 'Accept': 'application/activity+json' }
-                                            })
-                                            .then(response => response.ok ? response.json() : null)
-                                            .catch(() => null)
-                                        )
-                                    ).then(responses => {
-                                        const validResponses = responses.filter(r => r);
-                                        validResponses.sort((a, b) => new Date(a.published) - new Date(b.published));
-                                        if (validResponses.length > 0) {
-                                            commentsWrapper.innerHTML = validResponses.map(status => {
-                                                var mediaHtml = '';
-                                                if (status.media_attachments && status.media_attachments.length > 0) {
-                                                    var imgs = status.media_attachments
-                                                        .filter(m => m.type === 'image' && m.preview_url)
-                                                        .map(m => `<img src="${m.preview_url}" alt="" class="comment-media" loading="lazy" referrerpolicy="no-referrer" />`)
-                                                        .join('');
-                                                    if (imgs) mediaHtml = `<div class="comment-media-wrap">${imgs}</div>`;
-                                                }
-                                                return `
-                                                <div class="comment-card">
-                                                    <div class="comment-header">
-                                                        <div class="comment-avatar"><img src="${status.account.avatar}" /></div>
-                                                        <div>
-                                                            <div class="comment-author">${status.account ? status.account.display_name || status.account.acct : 'Anonymous'}</div>
-                                                            <div class="comment-date">${status.created_at}</div>
-                                                        </div>
-                                                    </div>
-                                                    <div class="comment-content">${status.content || ''}</div>
-                                                    ${mediaHtml}
-                                                </div>`;
-                                            }).join("");
-                                        }
-                                    });
+                            function escapeCommentText(value) {
+                                var element = document.createElement('div');
+                                element.textContent = value || '';
+                                return element.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+                            }
+
+                            function renderComment(status, replyId) {
+                                var account = status.account || {};
+                                var author = escapeCommentText(account.display_name || account.acct || 'Anonymous');
+                                var avatar = account.avatar
+                                    ? `<img src="${escapeCommentText(account.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`
+                                    : '<i class="fas fa-user"></i>';
+                                var date = new Date(status.created_at || '');
+                                var createdAt = Number.isNaN(date.getTime()) ? '' : escapeCommentText(date.toLocaleString());
+                                var noteUri = new URL(replyId);
+                                var timestamp = createdAt && /^https?:$/.test(noteUri.protocol)
+                                    ? `<a class="vr-note-time" href="${escapeCommentText(noteUri.href)}" title="Open the reply Note"><time datetime="${date.toISOString()}">${createdAt}</time></a>`
+                                    : createdAt;
+                                var like = /^https?:$/.test(noteUri.protocol)
+                                    ? `<button type="button" class="vr-interact-btn vr-reply-like" data-legacy-reply="true" data-reply-like="${escapeCommentText(noteUri.href)}" aria-pressed="false" onclick="toggleReplyLike(this)"><i class="far fa-heart" aria-hidden="true"></i> <span>Like reply</span></button>`
+                                    : '';
+                                var mediaHtml = '';
+                                if (status.media_attachments && status.media_attachments.length > 0) {
+                                    var images = status.media_attachments
+                                        .filter(media => media.type === 'image' && media.preview_url)
+                                        .map(media => `<img src="${escapeCommentText(media.preview_url)}" alt="${escapeCommentText(media.description)}" class="comment-media" loading="lazy" referrerpolicy="no-referrer" />`)
+                                        .join('');
+                                    if (images) mediaHtml = `<div class="comment-media-wrap">${images}</div>`;
                                 }
+
+                                return `
+                                    <div class="comment-header">
+                                        <div class="comment-avatar">${avatar}</div>
+                                        <div>
+                                            <div class="comment-author">${author}</div>
+                                            <div class="comment-date">${timestamp}</div>
+                                        </div>
+                                    </div>
+                                    <div class="comment-content">${escapeCommentText(new DOMParser().parseFromString(status.content || '', 'text/html').body.textContent)}</div>
+                                    ${mediaHtml}${like}`;
+                            }
+
+                            function renderCommentError(message) {
+                                return `<div class="comment-load-message">
+                                    <i class="fas fa-exclamation-circle"></i>
+                                    <span>${escapeCommentText(message)}</span>
+                                </div>`;
+                            }
+
+                            function renderLockedComment() {
+                                var cta = window.isInteractionAuthenticated
+                                    ? ''
+                                    : '<button type="button" class="comment-locked-cta" onclick="promptSignIn()">Sign in</button>';
+                                return `<div class="comment-locked">
+                                    <i class="fas fa-lock"></i>
+                                    <div class="comment-locked-copy">
+                                        <strong>You're missing part of this conversation</strong>
+                                        <span>Sign in to read this comment.</span>
+                                    </div>
+                                    ${cta}
+                                </div>`;
+                            }
+
+                            async function loadAuthenticatedComment(replyId) {
+                                return fetch('/api/mastodon/resolve', {
+                                    method: 'POST',
+                                    headers: {
+                                        'Accept': 'application/json',
+                                        'Content-Type': 'application/json',
+                                        'X-CSRF-TOKEN': document.getElementById('interactionCsrf').value
+                                    },
+                                    body: JSON.stringify({ statusUrl: replyId })
+                                });
+                            }
+
+                            async function loadComment(replyId, index) {
+                                var placeholder = document.getElementById('comment-placeholder-' + index);
+                                if (!placeholder) return;
+
+                                try {
+                                    var response = await fetch(getStatusUrl(replyId), {
+                                        headers: { 'Accept': 'application/json' }
+                                    });
+                                    if (response.status === 401) {
+                                        response = await loadAuthenticatedComment(replyId);
+                                        if (response.status === 401) {
+                                            placeholder.innerHTML = renderLockedComment();
+                                            return;
+                                        }
+                                    }
+                                    if (!response.ok) {
+                                        placeholder.innerHTML = renderCommentError('This comment couldn\'t be loaded from its server.');
+                                        return;
+                                    }
+                                    placeholder.innerHTML = renderComment(await response.json(), replyId);
+                                } catch (error) {
+                                    placeholder.innerHTML = renderCommentError('This comment is unavailable right now.');
+                                } finally {
+                                    placeholder.setAttribute('aria-busy', 'false');
+                                }
+                            }
+
+                            document.addEventListener('DOMContentLoaded', function() {
+                                comments.forEach(loadComment);
                             });
                         </script>
                         <div class="comments-wrapper">
-                            <div class="comment-card">
-                                <div class="comment-header">
-                                    <div class="comment-avatar"><i class="fas fa-user"></i></div>
-                                    <div><div class="comment-author"></div><div class="comment-date"></div></div>
+                            @for (var commentIndex = 0; commentIndex < comments.Count; commentIndex++)
+                            {
+                                <div class="comment-card" id="comment-placeholder-@commentIndex" aria-live="polite" aria-busy="true">
+                                    <div class="comment-skeleton-line author"></div>
+                                    <div class="comment-skeleton-line body"></div>
+                                    <div class="comment-skeleton-line short"></div>
                                 </div>
-                                <div class="comment-content"></div>
-                            </div>
+                            }
                         </div>
                     }
                 </div>
@@ -796,12 +1033,77 @@ else
     <script>
     (function() {
         var badgeNoteUrl = '@(badgeRecord?.NoteId ?? "")';
+        var badgeNoteId = '@(NoteIdParam ?? "")';
         var issuerUri = '@(badgeRecord?.Actor?.Uri?.ToString() ?? badgeRecord?.IssuedBy ?? "")';
         var resolvedStatusId = null;
         var isLiked = false;
         var isBoosted = false;
-        var uploadedMediaId = null;
-        var uploadedMediaUrl = null;
+        var isAuthenticated = false;
+        var lastAuthStatus = null;
+        var uploadedImages = [];
+        var nativeMode = false;
+        var replyRequestId = null;
+        var draftKey = null;
+        var submittedDraft = null;
+        var uploadingMedia = false;
+        var postingReply = false;
+        var pendingPhoto = null;
+        var photoPreviewUrl = null;
+        var pendingKey = null;
+
+        function renderPendingMastodonReplies() {
+            if (!pendingKey) return;
+            var container = document.getElementById('pendingMastodonReplies');
+            container.replaceChildren();
+            var pending;
+            try { pending = JSON.parse(sessionStorage.getItem(pendingKey) || '[]'); }
+            catch (error) {
+                sessionStorage.removeItem(pendingKey);
+                setStatus('A saved Mastodon publish receipt could not be restored. Check your Mastodon account before posting again.');
+                return;
+            }
+            if (!Array.isArray(pending)) {
+                sessionStorage.removeItem(pendingKey);
+                setStatus('Invalid saved Mastodon receipt. Check your Mastodon account before posting again.');
+                return;
+            }
+            var known = Array.from(document.querySelectorAll('[data-social-reply-uri]'))
+                .map(function(element) { return element.getAttribute('data-social-reply-uri'); });
+            pending = pending.filter(function(receipt) {
+                return receipt && typeof receipt.uri === 'string' && known.indexOf(receipt.uri) === -1
+                    && !(Array.isArray(window.comments) && window.comments.indexOf(receipt.uri) !== -1);
+            }).slice(-10);
+            pending.forEach(function(receipt) {
+                var uri;
+                try { uri = new URL(receipt.uri); } catch (error) { return; }
+                if (uri.protocol !== 'https:') return;
+                var article = document.createElement('article');
+                article.className = 'comment';
+                var link = document.createElement('a');
+                link.href = uri.href;
+                link.rel = 'nofollow noopener noreferrer';
+                link.target = '_blank';
+                var published = new Date(receipt.published || '');
+                link.textContent = Number.isNaN(published.getTime()) ? 'View reply on Mastodon' : published.toLocaleString();
+                link.className = 'comment-date vr-note-time';
+                link.title = 'Open the reply Note on Mastodon';
+                var text = document.createElement('p');
+                text.style.whiteSpace = 'pre-wrap';
+                text.textContent = receipt.text;
+                var state = document.createElement('small');
+                state.textContent = 'Published through your Mastodon account; waiting for federation to this badge.';
+                article.append(link, text, state);
+                container.appendChild(article);
+            });
+            sessionStorage.setItem(pendingKey, JSON.stringify(pending));
+        }
+
+        function saveDraft() {
+            if (draftKey) sessionStorage.setItem(draftKey, JSON.stringify({
+                text: document.getElementById('replyContent').value,
+                images: uploadedImages, requestId: replyRequestId, submitted: submittedDraft
+            }));
+        }
 
         function showToast(msg, isError) {
             var t = document.createElement('div');
@@ -816,13 +1118,23 @@ else
             if (el) el.textContent = msg;
         }
 
-        async function apiCall(endpoint, body, method) {
+        async function apiCall(endpoint, body, method, forceNative) {
             method = method || 'POST';
-            var opts = { method: method, headers: { 'Content-Type': 'application/json' } };
+            var opts = { method: method, headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': document.getElementById('interactionCsrf').value
+            } };
             if (body) opts.body = JSON.stringify(body);
-            var resp = await fetch('/api/mastodon/' + endpoint, opts);
+            var resp;
+            try {
+                resp = await fetch((nativeMode || forceNative ? '/api/social/' : '/api/mastodon/') + endpoint, opts);
+            } catch (error) {
+                showToast('Network error. Your draft is still here; check before retrying.', true);
+                return null;
+            }
             if (resp.status === 401) {
-                showToast('Please log in to interact', true);
+                isAuthenticated = false;
+                if (window.promptSignIn) promptSignIn();
                 return null;
             }
             if (!resp.ok) {
@@ -833,42 +1145,152 @@ else
             return resp.json();
         }
 
+        function formatAccount(status) {
+            if (status && status.handle) return String(status.handle);
+            var acct = (status && status.username) ? String(status.username) : '';
+            if (acct && status.instance && acct.indexOf('@@') === -1) {
+                acct = acct + '@@' + status.instance;
+            }
+            return acct ? ('@@' + acct) : (status && status.instance ? status.instance : '');
+        }
+
+        function showLoginHint(status) {
+            var cta = document.getElementById('interactPrimaryCta');
+            var title = document.getElementById('interactPrimaryTitle');
+            var label = document.getElementById('interactPrimaryLabel');
+            var sub = document.getElementById('interactPrimarySub');
+            cta.href = '/wallet?returnUrl=' + encodeURIComponent(location.pathname);
+            if (title) title.textContent = status && status.loggedIn
+                ? 'Interactions are unavailable for this session' : 'Sign in to reply and like';
+            if (label) label.textContent = status && status.loggedIn ? 'Open wallet' : 'Sign in';
+            if (sub) sub.textContent = 'Use Mastodon, or GitHub/LinkedIn when native badge interactions are enabled. No separate social account is required.';
+            document.getElementById('interactLoginHint').hidden = false;
+            var identity = document.getElementById('interactIdentity');
+            if (identity) identity.hidden = true;
+        }
+
+        // Draw attention to the sign-in card when someone taps Like/Boost/Comment first.
+        window.promptSignIn = function() {
+            var card = document.getElementById('interactLoginHint');
+            if (!card || isAuthenticated) return;
+            if (card.hidden) showLoginHint(lastAuthStatus);
+            card.classList.remove('pulse');
+            void card.offsetWidth;
+            card.classList.add('pulse');
+            card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        };
+
+        window.toggleFediPanel = function() {
+            var toggle = document.getElementById('fediToggle');
+            var panel = document.getElementById('fediPanel');
+            var open = toggle.getAttribute('aria-expanded') === 'true';
+            toggle.setAttribute('aria-expanded', open ? 'false' : 'true');
+            panel.hidden = open;
+        };
+
+        // Resolve the badge post on the user's instance on demand. Returns true when a
+        // status id is available. We resolve lazily so the Like/Boost buttons are usable
+        // as soon as the user is authenticated, instead of staying disabled when the
+        // pre-resolve is slow or the post hasn't federated to their instance yet.
+        async function ensureResolved() {
+            if (nativeMode) {
+                if (!badgeNoteUrl) {
+                    showToast('This badge has no federated post to interact with', true);
+                    return false;
+                }
+                resolvedStatusId = badgeNoteUrl;
+                return true;
+            }
+            if (resolvedStatusId) return true;
+            if (!badgeNoteUrl) {
+                showToast('This badge has no federated post to interact with', true);
+                return false;
+            }
+            var resolved = await apiCall('resolve', { statusUrl: badgeNoteUrl });
+            if (resolved && resolved.id) {
+                resolvedStatusId = resolved.id;
+                isLiked = resolved.favourited || false;
+                isBoosted = resolved.reblogged || false;
+                updateLikeButton();
+                updateBoostButton();
+                return true;
+            }
+            showToast('Could not find this post on your instance', true);
+            return false;
+        }
+
         async function initInteractions() {
+            if (!document.getElementById('interactionCsrf')) return;
             // Check auth status
-            var status = await apiCall('status', null, 'GET');
+            var nativeStatusResponse = await fetch('/api/social/status');
+            var nativeStatus = nativeStatusResponse.ok ? await nativeStatusResponse.json() : null;
+            nativeMode = !!(nativeStatus && nativeStatus.authenticated);
+            var status = nativeMode ? nativeStatus : await apiCall('status', null, 'GET');
+            lastAuthStatus = status;
             if (!status || !status.authenticated) {
-                document.getElementById('interactLoginHint').style.display = 'block';
+                isAuthenticated = false;
+                showLoginHint(status);
                 return;
             }
 
-            // Show reply form and logout button for logged-in users
+            var account = formatAccount(status);
+            draftKey = 'badge-reply:' + badgeNoteUrl + ':' + account;
+            pendingKey = nativeMode ? null : draftKey + ':published';
+            renderPendingMastodonReplies();
+            var storedDraft = sessionStorage.getItem(draftKey);
+            if (storedDraft) {
+                try {
+                    var draft = JSON.parse(storedDraft);
+                    document.getElementById('replyContent').value = draft.text || '';
+                    uploadedImages = Array.isArray(draft.images) ? draft.images.slice(0, 4) : [];
+                    replyRequestId = draft.requestId || null;
+                    submittedDraft = draft.submitted || null;
+                    renderMediaPreviews();
+                } catch (error) {
+                    sessionStorage.removeItem(draftKey);
+                    showToast('Saved draft could not be restored.', true);
+                }
+            }
+            document.getElementById('replyContent').addEventListener('input', saveDraft);
+            var fileInput = document.getElementById('mediaUpload');
+            document.getElementById('choosePhoto').addEventListener('click', function() { fileInput.click(); });
+            fileInput.addEventListener('change', function() { selectPhoto(fileInput); });
+            document.getElementById('attachPhoto').addEventListener('click', attachPhoto);
+            document.getElementById('cancelPhoto').addEventListener('click', closePhotoEditor);
+            updateComposer();
+
+            isAuthenticated = true;
+            window.isInteractionAuthenticated = true;
+            setStatus('');
+            document.getElementById('interactLoginHint').hidden = true;
+
+            // Show the reply form for interaction-capable users.
             var replyForm = document.getElementById('replyForm');
             if (replyForm) replyForm.style.display = 'block';
-            var btnLogout = document.getElementById('btnLogout');
-            if (btnLogout) btnLogout.style.display = '';
+            document.getElementById('btnBoost').hidden = nativeMode;
+            document.getElementById('btnBoost').style.display = nativeMode ? 'none' : '';
 
-            setStatus('Resolving post...');
+            // Surface which account will be used for interactions.
+            var identity = document.getElementById('interactIdentity');
+            if (identity && account) {
+                identity.innerHTML = '<span class="vr-fedi-symbol" aria-hidden="true">\u2042</span>';
+                identity.appendChild(document.createTextNode('Interacting as ' + account));
+                identity.insertAdjacentHTML('beforeend', '<i class="fas fa-chevron-right vr-identity-chevron" aria-hidden="true"></i>');
+                identity.href = '/wallet?returnUrl=' + encodeURIComponent(location.pathname);
+                identity.hidden = false;
+            }
 
-            // Resolve the badge status on the user's instance
+            // Resolve in the background to reflect any existing like/boost state.
             if (badgeNoteUrl) {
-                var resolved = await apiCall('resolve', { statusUrl: badgeNoteUrl });
-                if (resolved && resolved.id) {
-                    resolvedStatusId = resolved.id;
-                    isLiked = resolved.favourited || false;
-                    isBoosted = resolved.reblogged || false;
-
-                    // Enable buttons
-                    document.getElementById('btnLike').disabled = false;
-                    document.getElementById('btnBoost').disabled = false;
-                    document.getElementById('btnReply').disabled = false;
-
-                    // Set initial state
-                    updateLikeButton();
-                    updateBoostButton();
-                    setStatus('');
-                } else {
-                    setStatus('Could not resolve post');
-                }
+                apiCall('resolve', { statusUrl: badgeNoteUrl }).then(function(resolved) {
+                    if (resolved && resolved.id) {
+                        resolvedStatusId = resolved.id;
+                        isLiked = resolved.favourited || false;
+                        isBoosted = resolved.reblogged || false;
+                        updateLikeButton();
+                        updateBoostButton();
+                    }
+                });
             }
         }
 
@@ -899,11 +1321,12 @@ else
         }
 
         window.doLike = async function() {
-            if (!resolvedStatusId) return;
+            if (!isAuthenticated) { promptSignIn(); return; }
             var btn = document.getElementById('btnLike');
             btn.disabled = true;
+            if (!(await ensureResolved())) { btn.disabled = false; return; }
             var endpoint = isLiked ? 'unfavourite' : 'favourite';
-            var result = await apiCall(endpoint, { statusId: resolvedStatusId });
+            var result = await apiCall(endpoint, nativeMode ? { statusUrl: badgeNoteUrl } : { statusId: resolvedStatusId });
             if (result) {
                 isLiked = !isLiked;
                 updateLikeButton();
@@ -912,10 +1335,40 @@ else
             btn.disabled = false;
         };
 
+        window.toggleReplyLike = async function(button) {
+            if (!isAuthenticated) { promptSignIn(); return; }
+            if (nativeMode && button.dataset.legacyReply) {
+                showToast('Open the original reply to like it on its server. This older reply has not been verified here.', true);
+                return;
+            }
+            button.disabled = true;
+            try {
+                var target = button.dataset.replyLike;
+                var resolved = await apiCall('resolve', { statusUrl: target });
+                if (!resolved || !resolved.id) return;
+                var liked = !!resolved.favourited;
+                setReplyLikeButton(button, liked);
+                var result = await apiCall(liked ? 'unfavourite' : 'favourite',
+                    nativeMode ? { statusUrl: target } : { statusId: resolved.id });
+                if (result) setReplyLikeButton(button, !!result.favourited);
+            } finally {
+                button.disabled = false;
+            }
+        };
+
+        function setReplyLikeButton(button, liked) {
+            button.setAttribute('aria-pressed', String(liked));
+            button.classList.toggle('liked', liked);
+            button.querySelector('i').className = liked ? 'fas fa-heart' : 'far fa-heart';
+            button.querySelector('span').textContent = liked ? 'Unlike reply' : 'Like reply';
+        }
+
         window.doBoost = async function() {
-            if (!resolvedStatusId) return;
+            if (nativeMode) { showToast('Boosting from your wallet is not available yet.', true); return; }
+            if (!isAuthenticated) { promptSignIn(); return; }
             var btn = document.getElementById('btnBoost');
             btn.disabled = true;
+            if (!(await ensureResolved())) { btn.disabled = false; return; }
             var endpoint = isBoosted ? 'unboost' : 'boost';
             var result = await apiCall(endpoint, { statusId: resolvedStatusId });
             if (result) {
@@ -927,67 +1380,199 @@ else
         };
 
         window.doReply = async function() {
-            if (!resolvedStatusId) return;
+            if (!isAuthenticated) { promptSignIn(); return; }
+            if (postingReply || uploadingMedia || pendingPhoto) return;
             var content = document.getElementById('replyContent').value.trim();
-            if (!content && !uploadedMediaId) {
-                showToast('Write something or attach a photo', true);
+            if (!content) {
+                showToast('Write a reply; images are optional.', true);
                 return;
             }
-            var btn = document.getElementById('btnReply');
-            btn.disabled = true;
-            var mediaIds = uploadedMediaId ? [uploadedMediaId] : null;
-            var result = await apiCall('reply', { statusId: resolvedStatusId, content: content, mediaIds: mediaIds });
-            if (result) {
-                showToast('Comment posted!');
+            postingReply = true;
+            updateComposer();
+            try {
+                setStatus('');
+                if (!(await ensureResolved())) return;
+                var mediaIds = uploadedImages.map(function(image) { return image.id; });
+                var submission = JSON.stringify({ content: content, mediaIds: mediaIds });
+                if (submittedDraft && submittedDraft !== submission) replyRequestId = null;
+                replyRequestId = replyRequestId || crypto.randomUUID();
+                submittedDraft = submission;
+                saveDraft();
+                var result = await apiCall('reply', { statusId: resolvedStatusId, content: content, mediaIds: mediaIds, requestId: replyRequestId });
+                if (!result) return;
+                showToast('Reply posted!');
+                if (!nativeMode && result.uri && pendingKey) {
+                    var receipts;
+                    try { receipts = JSON.parse(sessionStorage.getItem(pendingKey) || '[]'); }
+                    catch (error) {
+                        showToast('Saved Mastodon receipts were unreadable. Check your account for earlier replies.', true);
+                        receipts = [];
+                    }
+                    if (!Array.isArray(receipts)) {
+                        showToast('Saved Mastodon receipts were invalid. Check your account for earlier replies.', true);
+                        receipts = [];
+                    }
+                    receipts.push({ uri: result.uri, text: content, published: result.created_at });
+                    sessionStorage.setItem(pendingKey, JSON.stringify(receipts.slice(-10)));
+                    renderPendingMastodonReplies();
+                }
                 document.getElementById('replyContent').value = '';
-                clearMedia();
-                // Refresh comments after a short delay
-                setTimeout(function() { location.reload(); }, 1500);
+                uploadedImages = [];
+                renderMediaPreviews();
+                replyRequestId = null;
+                submittedDraft = null;
+                if (draftKey) sessionStorage.removeItem(draftKey);
+                if (nativeMode) location.reload();
+                else setStatus('Published on Mastodon. Your reply appears here once federation arrives; do not repost it.');
+            } finally {
+                postingReply = false;
+                updateComposer();
             }
-            btn.disabled = false;
         };
 
-        window.handleMediaUpload = async function(input) {
-            if (!input.files || !input.files[0]) return;
-            var file = input.files[0];
-            if (file.size > 10 * 1024 * 1024) {
-                showToast('File too large (max 10MB)', true);
-                input.value = '';
+        function updateComposer() {
+            var busy = postingReply || uploadingMedia;
+            document.getElementById('btnReply').disabled = busy || !!pendingPhoto;
+            document.getElementById('choosePhoto').disabled = busy || !!pendingPhoto || uploadedImages.length >= 4;
+            document.getElementById('replyContent').readOnly = postingReply;
+            ['attachPhoto', 'cancelPhoto', 'photoDescription'].forEach(function(id) {
+                document.getElementById(id).disabled = busy;
+            });
+            document.querySelectorAll('#mediaPreview button').forEach(function(button) { button.disabled = busy; });
+        }
+
+        function selectPhoto(input) {
+            var file = input.files && input.files[0];
+            input.value = '';
+            if (!file || uploadingMedia || postingReply || pendingPhoto || uploadedImages.length >= 4) return;
+            if (file.size === 0 || file.size > 10 * 1024 * 1024) {
+                setStatus('Choose a non-empty image up to 10 MiB.');
                 return;
             }
-            setStatus('Uploading...');
-            var formData = new FormData();
-            formData.append('file', file);
-            var resp = await fetch('/api/mastodon/upload', { method: 'POST', body: formData });
-            if (resp.ok) {
-                var media = await resp.json();
-                uploadedMediaId = media.id;
-                uploadedMediaUrl = media.preview_url || media.url;
-                var preview = document.getElementById('mediaPreview');
-                preview.style.display = 'block';
-                preview.innerHTML = '<img src="' + uploadedMediaUrl + '" alt="Upload preview" />' +
-                    '<button class="remove-media" onclick="clearMedia()"><i class="fas fa-times"></i> Remove</button>';
-                setStatus('');
-            } else {
-                showToast('Upload failed', true);
-                setStatus('');
+            pendingPhoto = file;
+            photoPreviewUrl = URL.createObjectURL(file);
+            document.getElementById('photoDraftPreview').src = photoPreviewUrl;
+            document.getElementById('photoEditor').hidden = false;
+            document.getElementById('photoDescription').focus();
+            setStatus('');
+            updateComposer();
+        }
+
+        function closePhotoEditor() {
+            pendingPhoto = null;
+            document.getElementById('photoDraftPreview').removeAttribute('src');
+            if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
+            photoPreviewUrl = null;
+            document.getElementById('photoDescription').value = '';
+            document.getElementById('photoStatus').textContent = '';
+            document.getElementById('photoEditor').hidden = true;
+            updateComposer();
+            if (!uploadingMedia) document.getElementById('choosePhoto').focus();
+        }
+
+        async function attachPhoto() {
+            if (!pendingPhoto || uploadingMedia || postingReply) return;
+            var field = document.getElementById('photoDescription');
+            var status = document.getElementById('photoStatus');
+            var description = field.value.trim();
+            if (!description || Array.from(description).length > 1500) {
+                status.textContent = 'Enter alt text between 1 and 1,500 characters.';
+                field.focus();
+                return;
             }
-            input.value = '';
-        };
+            uploadingMedia = true;
+            updateComposer();
+            status.textContent = 'Uploading photo…';
+            try {
+                var formData = new FormData();
+                formData.append('file', pendingPhoto);
+                formData.append('description', description);
+                var resp = await fetch((nativeMode ? '/api/social/' : '/api/mastodon/') + 'upload', {
+                    method: 'POST', body: formData,
+                    headers: { 'X-CSRF-TOKEN': document.getElementById('interactionCsrf').value }
+                });
+                if (!resp.ok) {
+                    var error = await resp.json().catch(function() { return null; });
+                    status.textContent = (error && error.error) || 'Upload failed. Try attaching the photo again.';
+                    return;
+                }
+                var media = await resp.json();
+                if (!media || !media.id || !(media.preview_url || media.url)) {
+                    status.textContent = 'The server did not return a usable photo. Try attaching it again.';
+                    return;
+                }
+                uploadedImages.push({ id: media.id, url: media.preview_url || media.url, description: description });
+                renderMediaPreviews();
+                saveDraft();
+                closePhotoEditor();
+                setStatus('Photo attached.');
+            } catch (error) {
+                status.textContent = 'Image upload failed. Your photo and description are still here; try again.';
+            } finally {
+                uploadingMedia = false;
+                updateComposer();
+                if (!pendingPhoto) document.getElementById('replyContent').focus();
+            }
+        }
 
-        window.clearMedia = function() {
-            uploadedMediaId = null;
-            uploadedMediaUrl = null;
+        function renderMediaPreviews() {
             var preview = document.getElementById('mediaPreview');
-            if (preview) { preview.style.display = 'none'; preview.innerHTML = ''; }
+            if (!preview) return;
+            preview.replaceChildren();
+            preview.style.display = uploadedImages.length ? 'block' : 'none';
+            uploadedImages.forEach(function(image, index) {
+                var row = document.createElement('div');
+                row.className = 'vr-photo-row';
+                var img = document.createElement('img');
+                img.src = image.url;
+                img.alt = image.description;
+                var details = document.createElement('div');
+                details.className = 'vr-photo-fields';
+                var description = document.createElement('p');
+                description.textContent = 'Alt text: ' + image.description;
+                var remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'vr-reply-upload';
+                remove.textContent = 'Remove';
+                remove.setAttribute('aria-label', 'Remove photo ' + (index + 1));
+                remove.onclick = function() {
+                    uploadedImages.splice(index, 1);
+                    renderMediaPreviews();
+                    saveDraft();
+                    updateComposer();
+                    document.getElementById(pendingPhoto ? 'photoDescription' : 'choosePhoto').focus();
+                };
+                details.append(description, remove);
+                row.append(img, details);
+                preview.appendChild(row);
+            });
+        }
+
+        window.toggleReplyDelete = function(button) {
+            var article = button.closest('[data-social-reply-uri]');
+            var actions = article.querySelector('.vr-delete-actions');
+            var trigger = article.querySelector('.vr-icon-button');
+            actions.hidden = !actions.hidden;
+            trigger.setAttribute('aria-expanded', String(!actions.hidden));
+            (actions.hidden ? trigger : actions.querySelector('button:last-child')).focus();
         };
 
-        window.doLogout = function() {
-            var returnUrl = encodeURIComponent(window.location.pathname);
-            window.location.href = '/admin/logout?returnUrl=' + returnUrl;
+        window.deleteNativeReply = async function(button) {
+            var article = button.closest('[data-social-reply-uri]');
+            button.disabled = true;
+            try {
+                var result = await apiCall('reply?id=' + encodeURIComponent(article.dataset.socialReplyUri), null, 'DELETE', true);
+                if (result) location.reload();
+            } finally {
+                button.disabled = false;
+            }
         };
 
-        document.addEventListener('DOMContentLoaded', initInteractions);
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initInteractions, { once: true });
+        } else {
+            initInteractions();
+        }
     })();
     </script>
 
@@ -1227,12 +1812,12 @@ else
 <div class="vr-login-modal" id="loginModal">
     <div class="vr-login-modal-content">
         <div class="vr-login-modal-header">
-            <h2 class="vr-login-modal-title"><i class="fas fa-sign-in-alt"></i> Sign In</h2>
+            <h2 class="vr-login-modal-title"><span class="vr-fedi-symbol" aria-hidden="true">⁂</span> Sign in with your server</h2>
             <button class="vr-login-modal-close" onclick="closeLoginModal()" aria-label="Close">
                 <i class="fas fa-times"></i>
             </button>
         </div>
-        <p class="vr-login-modal-subtitle">Sign in to like, boost, or comment on this badge.</p>
+        <p class="vr-login-modal-subtitle">Use the account you already have to like, boost or comment on this badge.</p>
         <div class="vr-login-provider-list">
             @if (isMastodonConfigured)
             {
@@ -1348,6 +1933,9 @@ else
     private string ogImage = string.Empty;
 
     private bool isMastodonConfigured;
+    private IReadOnlyList<BadgeFed.Social.SocialReply> socialReplies = [];
+    private long? nativeOwnerId;
+    private HashSet<string> likedReplies = new(StringComparer.Ordinal);
     private bool isLinkedInConfigured;
     private bool isGoogleConfigured;
 
@@ -1459,6 +2047,24 @@ else
             ogImage = $"{NavManager.BaseUri.TrimEnd('/')}{ogFileImage}";
 
             comments = DbService.GetBadgeComments(badgeRecord.Id);
+            if (SocialIdentity.Enabled)
+            {
+                try
+                {
+                    BadgeFed.Social.BadgeSocialService.PublicBadge(DbService, badgeRecord.NoteId);
+                    var http = HttpContextAccessor.HttpContext!;
+                    socialReplies = SocialStore.Replies(http.Request.Host.Host, badgeRecord.NoteId);
+                    var walletUser = SocialIdentity.ResolveOwner(http.User, http.Request.Host.Host);
+                    nativeOwnerId = walletUser?.Id;
+                    if (walletUser != null && SocialIdentity.Enabled)
+                        likedReplies = SocialStore.LikedReplies(walletUser.Domain,
+                            BadgeFed.Social.SocialIdentity.Actor(walletUser, $"{http.Request.Scheme}://{http.Request.Host}"), badgeRecord.NoteId);
+                }
+                catch (BadgeFed.Social.SocialValidationException)
+                {
+                    LoggerFactory.CreateLogger("BadgeInteractions").LogDebug("Social thread hidden because badge is not public");
+                }
+            }
         }
     }
 }

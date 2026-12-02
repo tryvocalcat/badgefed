@@ -75,7 +75,7 @@ namespace BadgeFed.Controllers
 
                         if (record.Actor == null)
                         {
-                            record.Actor = _localDbService.GetActorByFilter($"Uri = \"{record.IssuedBy}\"") ?? new Actor();
+                            record.Actor = _localDbService.GetActorByFilter($"Uri = '{record.IssuedBy}'") ?? new Actor();
                         }
 
                         var openBadge = _openBadgeService.GetOpenBadgeObject(record);

@@ -1,6 +1,7 @@
 using BadgeFed.Models;
 using BadgeFed.Services;
 using Microsoft.AspNetCore.Mvc;
+using BadgeFed.Wallet.Services;
 
 namespace BadgeFed.Controllers
 {
@@ -12,19 +13,22 @@ namespace BadgeFed.Controllers
         private readonly LocalScopedDb _localDbService;
         private readonly ILogger<WebFingerController> _logger;
         private readonly FederationAnalyticsService _analytics;
+        private readonly WalletDbService _wallet;
 
-        public WebFingerController(IConfiguration configuration, LocalScopedDb localDbService, ILogger<WebFingerController> logger, FederationAnalyticsService analytics)
+        public WebFingerController(IConfiguration configuration, LocalScopedDb localDbService, ILogger<WebFingerController> logger,
+            FederationAnalyticsService analytics, WalletDbService wallet)
         {
             _configuration = configuration;
             _localDbService = localDbService;
             _logger = logger;
             _analytics = analytics;
+            _wallet = wallet;
         }
 
         [HttpGet("webfinger")]
         public IActionResult GetWebFinger([FromQuery] string resource)
         {
-            _logger.LogInformation("[{RequestHost}] WebFinger request for resource: {Resource}", Request.Host, resource);
+            _logger.LogDebug("[{RequestHost}] WebFinger request for resource: {Resource}", Request.Host, resource);
             
             if (string.IsNullOrEmpty(resource) || !resource.StartsWith("acct:"))
             {
@@ -33,13 +37,28 @@ namespace BadgeFed.Controllers
             }
 
             var account = resource.Substring("acct:".Length);
-            var domain = account.Split('@')[1];
-            var actorName = account.Split('@')[0];
+            var parts = account.Split('@');
+            if (parts.Length != 2 || parts.Any(string.IsNullOrWhiteSpace)
+                || !parts[1].Equals(Request.Host.Host, StringComparison.OrdinalIgnoreCase)
+                || !System.Text.RegularExpressions.Regex.IsMatch(parts[0], @"^[a-zA-Z0-9_.-]+$"))
+                return BadRequest("Invalid account resource");
+            var domain = parts[1];
+            var actorName = parts[0];
 
-            var actor = _localDbService.GetActorByFilter($"Username = \"{actorName}\" AND Domain = \"{domain}\"");
+            var actor = _localDbService.GetActorByFilter($"Username = '{actorName}' AND Domain = '{domain}'");
 
             if (actor == null)
             {
+                var user = new FeatureFlags(_configuration).Wallet ? _wallet.GetUserBySlug(domain, actorName) : null;
+                if (user != null)
+                {
+                    var uri = $"{Request.Scheme}://{Request.Host}/@{user.Slug}";
+                    return new JsonResult(new
+                    {
+                        subject = $"acct:{user.Slug}@{domain}", aliases = new[] { uri },
+                        links = new[] { new { rel = "self", type = "application/activity+json", href = uri } }
+                    }) { ContentType = "application/jrd+json" };
+                }
                 _logger.LogWarning("[{RequestHost}] Account not found for WebFinger request: {Account}", Request.Host, account);
                 return NotFound("Account not found on this domain");
             }
@@ -78,7 +97,7 @@ namespace BadgeFed.Controllers
 
             return new JsonResult(new { subject, aliases, links })
             {
-                ContentType = "application/activity+json"
+                ContentType = "application/jrd+json"
             };
         }
 

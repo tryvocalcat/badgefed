@@ -4,12 +4,14 @@
 @using BadgeFed.Models
 @using BadgeFed.Services
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
 @inject NavigationManager NavigationManager
 @inject LocalScopedDb LocalDbService
 @inject IConfiguration Configuration
 @inject BadgeService BadgeService
 @inject JobSignal JobSignal
 @inject IHttpClientFactory HttpClientFactory
+@inject ILogger<SessionizeImport> Logger
 @rendermode InteractiveServer
 
 @layout BadgeFed.Components.Layouts.AdminLayout
@@ -48,44 +50,108 @@
 
         @if (currentStep == 1)
         {
-            <!-- Step 1: Sessionize API URL -->
+            <!-- Step 1: Choose source -->
             <div class="box">
-                <h2 class="subtitle">Step 1: Enter Sessionize API URL</h2>
+                <h2 class="subtitle">Step 1: Provide Sessionize Speakers Data</h2>
 
-                <div class="field">
-                    <label class="label">Sessionize Speakers API URL</label>
-                    <p class="help mb-2">
-                        Enter the Sessionize API v2 Speakers endpoint URL.<br />
-                        <strong>Format:</strong> <code>https://sessionize.com/api/v2/YOUR_EVENT_ID/view/Speakers</code>
-                    </p>
-                    <div class="control has-icons-left">
-                        <input type="url" class="input" @bind="sessionizeUrl" placeholder="https://sessionize.com/api/v2/xxxxxxxx/view/Speakers" />
-                        <span class="icon is-left">
-                            <i class="fas fa-link"></i>
-                        </span>
-                    </div>
+                <div class="tabs is-boxed">
+                    <ul>
+                        <li class="@(importSource == ImportSource.Url ? "is-active" : "")">
+                            <a @onclick="() => SwitchSource(ImportSource.Url)">
+                                <span class="icon is-small"><i class="fas fa-link"></i></span>
+                                <span>From URL</span>
+                            </a>
+                        </li>
+                        <li class="@(importSource == ImportSource.File ? "is-active" : "")">
+                            <a @onclick="() => SwitchSource(ImportSource.File)">
+                                <span class="icon is-small"><i class="fas fa-upload"></i></span>
+                                <span>Upload File</span>
+                            </a>
+                        </li>
+                    </ul>
                 </div>
 
-                <div class="field">
-                    <div class="control">
-                        <button type="button" class="button is-primary" @onclick="FetchSpeakers" disabled="@(string.IsNullOrWhiteSpace(sessionizeUrl) || isFetching)">
-                            @if (isFetching)
-                            {
-                                <span class="icon">
-                                    <i class="fas fa-spinner fa-spin"></i>
-                                </span>
-                                <span>Fetching speakers...</span>
-                            }
-                            else
-                            {
-                                <span class="icon">
-                                    <i class="fas fa-download"></i>
-                                </span>
-                                <span>Fetch Speakers</span>
-                            }
-                        </button>
+                @if (importSource == ImportSource.Url)
+                {
+                    <div class="field">
+                        <label class="label">Sessionize Speakers API URL</label>
+                        <p class="help mb-2">
+                            Enter the Sessionize API v2 Speakers endpoint URL.<br />
+                            <strong>Format:</strong> <code>https://sessionize.com/api/v2/YOUR_EVENT_ID/view/Speakers</code>
+                        </p>
+                        <div class="control has-icons-left">
+                            <input type="url" class="input" @bind="sessionizeUrl" placeholder="https://sessionize.com/api/v2/xxxxxxxx/view/Speakers" />
+                            <span class="icon is-left">
+                                <i class="fas fa-link"></i>
+                            </span>
+                        </div>
                     </div>
-                </div>
+
+                    <div class="field">
+                        <div class="control">
+                            <button type="button" class="button is-primary" @onclick="FetchSpeakers" disabled="@(string.IsNullOrWhiteSpace(sessionizeUrl) || isFetching)">
+                                @if (isFetching)
+                                {
+                                    <span class="icon">
+                                        <i class="fas fa-spinner fa-spin"></i>
+                                    </span>
+                                    <span>Fetching speakers...</span>
+                                }
+                                else
+                                {
+                                    <span class="icon">
+                                        <i class="fas fa-download"></i>
+                                    </span>
+                                    <span>Fetch Speakers</span>
+                                }
+                            </button>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="field">
+                        <label class="label">Sessionize Speakers JSON File</label>
+                        <p class="help mb-2">
+                            Upload a Sessionize Speakers export (the JSON returned by the API v2 Speakers endpoint).
+                        </p>
+                        <div class="control">
+                            <div class="file has-name">
+                                <label class="file-label">
+                                    <InputFile OnChange="OnSpeakersFileSelected" accept=".json,application/json" class="file-input" />
+                                    <span class="file-cta">
+                                        <span class="file-icon">
+                                            <i class="fas fa-upload"></i>
+                                        </span>
+                                        <span class="file-label">Choose JSON file…</span>
+                                    </span>
+                                    <span class="file-name">@(selectedFile?.Name ?? "No file selected")</span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="field">
+                        <div class="control">
+                            <button type="button" class="button is-primary" @onclick="ImportSpeakersFromFile" disabled="@(selectedFile == null || isFetching)">
+                                @if (isFetching)
+                                {
+                                    <span class="icon">
+                                        <i class="fas fa-spinner fa-spin"></i>
+                                    </span>
+                                    <span>Reading file...</span>
+                                }
+                                else
+                                {
+                                    <span class="icon">
+                                        <i class="fas fa-file-import"></i>
+                                    </span>
+                                    <span>Import Speakers</span>
+                                }
+                            </button>
+                        </div>
+                    </div>
+                }
             </div>
         }
         else if (currentStep == 2)
@@ -289,6 +355,9 @@
     private bool isProcessing = false;
     private bool selectAll = true;
 
+    private ImportSource importSource = ImportSource.Url;
+    private IBrowserFile? selectedFile;
+
     private List<SessionizeSpeaker> speakers = new();
     private List<GrantResult> grantResults = new();
 
@@ -304,17 +373,25 @@
 
     protected override void OnInitialized()
     {
+        Logger.LogInformation("SessionizeImport initializing for BadgeId '{BadgeId}'", BadgeId);
+
         if (long.TryParse(BadgeId, out badgeIdValue))
         {
             badge = LocalDbService.GetBadgeDefinitionById(badgeIdValue);
 
             if (badge == null)
             {
+                Logger.LogWarning("Badge with ID {BadgeIdValue} not found", badgeIdValue);
                 errorMessage = $"Badge with ID {badgeIdValue} not found.";
+            }
+            else
+            {
+                Logger.LogInformation("Loaded badge '{BadgeTitle}' (ID {BadgeIdValue}) for Sessionize import", badge.Title, badgeIdValue);
             }
         }
         else
         {
+            Logger.LogWarning("Invalid badge ID format: '{BadgeId}', redirecting to badges list", BadgeId);
             errorMessage = $"Invalid badge ID format: {BadgeId}";
             NavigationManager.NavigateTo("/admin/badges");
         }
@@ -326,11 +403,14 @@
         speakers.Clear();
         errorMessage = "";
 
+        Logger.LogInformation("Fetching Sessionize speakers from URL '{SessionizeUrl}' for badge {BadgeIdValue}", sessionizeUrl, badgeIdValue);
+
         try
         {
             if (!Uri.TryCreate(sessionizeUrl, UriKind.Absolute, out var uri) ||
                 !uri.Host.EndsWith("sessionize.com", StringComparison.OrdinalIgnoreCase))
             {
+                Logger.LogWarning("Rejected non-Sessionize URL '{SessionizeUrl}'", sessionizeUrl);
                 errorMessage = "Please enter a valid Sessionize API URL (must be from sessionize.com).";
                 isFetching = false;
                 return;
@@ -339,71 +419,163 @@
             var httpClient = HttpClientFactory.CreateClient();
             httpClient.Timeout = TimeSpan.FromSeconds(30);
 
+            Logger.LogDebug("Sending GET request to '{SessionizeUrl}'", sessionizeUrl);
             var response = await httpClient.GetAsync(sessionizeUrl);
 
             if (!response.IsSuccessStatusCode)
             {
+                Logger.LogWarning("Sessionize fetch failed with HTTP {StatusCode} ({ReasonPhrase}) for URL '{SessionizeUrl}'", (int)response.StatusCode, response.ReasonPhrase, sessionizeUrl);
                 errorMessage = $"Failed to fetch speakers. HTTP {(int)response.StatusCode}: {response.ReasonPhrase}";
                 isFetching = false;
                 return;
             }
 
             var json = await response.Content.ReadAsStringAsync();
-            var speakersData = JsonSerializer.Deserialize<List<SessionizeApiSpeaker>>(json, new JsonSerializerOptions
-            {
-                PropertyNameCaseInsensitive = true
-            });
+            Logger.LogInformation("Received {ByteCount} bytes from Sessionize URL '{SessionizeUrl}'", json.Length, sessionizeUrl);
 
-            if (speakersData == null || !speakersData.Any())
+            if (LoadSpeakersFromJson(json))
             {
-                errorMessage = "No speakers found in the API response.";
-                isFetching = false;
-                return;
+                Logger.LogInformation("Advancing to preview step with {SpeakerCount} speakers loaded from URL", speakers.Count);
+                currentStep = 2;
             }
-
-            foreach (var apiSpeaker in speakersData)
-            {
-                var speaker = new SessionizeSpeaker
-                {
-                    FullName = apiSpeaker.FullName ?? $"{apiSpeaker.FirstName} {apiSpeaker.LastName}".Trim(),
-                    IsSelected = true
-                };
-
-                // Priority: LinkedIn > Blog > Twitter > Instagram
-                var profileLink = GetPreferredLink(apiSpeaker.Links);
-                if (profileLink != null)
-                {
-                    speaker.ProfileUrl = profileLink.Url;
-                    speaker.LinkType = profileLink.LinkType;
-                }
-
-                // Validate and check for existing grants
-                ValidateSpeaker(speaker);
-                speakers.Add(speaker);
-            }
-
-            currentStep = 2;
         }
         catch (TaskCanceledException)
         {
+            Logger.LogWarning("Sessionize fetch timed out for URL '{SessionizeUrl}'", sessionizeUrl);
             errorMessage = "Request timed out. Please check the URL and try again.";
         }
         catch (HttpRequestException ex)
         {
+            Logger.LogError(ex, "Network error while fetching Sessionize speakers from '{SessionizeUrl}'", sessionizeUrl);
             errorMessage = $"Network error: {ex.Message}";
         }
-        catch (JsonException)
+        catch (JsonException ex)
         {
+            Logger.LogError(ex, "Failed to parse Sessionize API response from '{SessionizeUrl}'", sessionizeUrl);
             errorMessage = "Failed to parse the API response. Please ensure the URL points to a valid Sessionize Speakers endpoint.";
         }
         catch (Exception ex)
         {
+            Logger.LogError(ex, "Unexpected error while fetching Sessionize speakers from '{SessionizeUrl}'", sessionizeUrl);
             errorMessage = $"An unexpected error occurred: {ex.Message}";
         }
         finally
         {
             isFetching = false;
         }
+    }
+
+    private void SwitchSource(ImportSource source)
+    {
+        importSource = source;
+        errorMessage = "";
+    }
+
+    private void OnSpeakersFileSelected(InputFileChangeEventArgs e)
+    {
+        selectedFile = e.File;
+        errorMessage = "";
+    }
+
+    private async Task ImportSpeakersFromFile()
+    {
+        if (selectedFile == null)
+        {
+            Logger.LogWarning("ImportSpeakersFromFile called with no file selected");
+            errorMessage = "Please choose a JSON file to import.";
+            return;
+        }
+
+        isFetching = true;
+        speakers.Clear();
+        errorMessage = "";
+
+        Logger.LogInformation("Importing Sessionize speakers from file '{FileName}' ({FileSize} bytes) for badge {BadgeIdValue}", selectedFile.Name, selectedFile.Size, badgeIdValue);
+
+        try
+        {
+            // 10 MB limit is generous for a speakers export.
+            const long maxFileSize = 10 * 1024 * 1024;
+            using var stream = selectedFile.OpenReadStream(maxFileSize);
+            using var reader = new StreamReader(stream);
+            var json = await reader.ReadToEndAsync();
+            Logger.LogInformation("Read {ByteCount} bytes from file '{FileName}'", json.Length, selectedFile.Name);
+
+            if (LoadSpeakersFromJson(json))
+            {
+                Logger.LogInformation("Advancing to preview step with {SpeakerCount} speakers loaded from file '{FileName}'", speakers.Count, selectedFile.Name);
+                currentStep = 2;
+            }
+        }
+        catch (IOException ex)
+        {
+            Logger.LogError(ex, "File '{FileName}' exceeded the maximum allowed size", selectedFile.Name);
+            errorMessage = "The file is too large. Please upload a Sessionize speakers export under 10 MB.";
+        }
+        catch (JsonException ex)
+        {
+            Logger.LogError(ex, "Failed to parse Sessionize JSON from file '{FileName}'", selectedFile.Name);
+            errorMessage = "Failed to parse the file. Please ensure it is a valid Sessionize Speakers JSON export.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Unexpected error while importing Sessionize speakers from file '{FileName}'", selectedFile.Name);
+            errorMessage = $"An unexpected error occurred: {ex.Message}";
+        }
+        finally
+        {
+            isFetching = false;
+        }
+    }
+
+    private bool LoadSpeakersFromJson(string json)
+    {
+        Logger.LogDebug("Deserializing Sessionize speakers JSON ({ByteCount} bytes)", json.Length);
+
+        var speakersData = JsonSerializer.Deserialize<List<SessionizeApiSpeaker>>(json, new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true
+        });
+
+        if (speakersData == null || !speakersData.Any())
+        {
+            Logger.LogWarning("No speakers found in the provided Sessionize data");
+            errorMessage = "No speakers found in the provided data.";
+            return false;
+        }
+
+        Logger.LogInformation("Deserialized {SpeakerCount} speakers from Sessionize data", speakersData.Count);
+
+        foreach (var apiSpeaker in speakersData)
+        {
+            var speaker = new SessionizeSpeaker
+            {
+                FullName = apiSpeaker.FullName ?? $"{apiSpeaker.FirstName} {apiSpeaker.LastName}".Trim(),
+                IsSelected = true
+            };
+
+            // Priority: LinkedIn > Blog > Twitter > Instagram
+            var profileLink = GetPreferredLink(apiSpeaker.Links);
+            if (profileLink != null)
+            {
+                speaker.ProfileUrl = profileLink.Url;
+                speaker.LinkType = profileLink.LinkType;
+                Logger.LogDebug("Speaker '{FullName}' resolved to {LinkType} profile '{ProfileUrl}'", speaker.FullName, speaker.LinkType, speaker.ProfileUrl);
+            }
+            else
+            {
+                Logger.LogDebug("Speaker '{FullName}' has no usable profile link", speaker.FullName);
+            }
+
+            // Validate and check for existing grants
+            ValidateSpeaker(speaker);
+            speakers.Add(speaker);
+        }
+
+        var readyCount = speakers.Count(s => !s.HasErrors);
+        Logger.LogInformation("Loaded {SpeakerCount} speakers: {ReadyCount} ready, {ErrorCount} with errors", speakers.Count, readyCount, speakers.Count - readyCount);
+
+        return true;
     }
 
     private SessionizeApiLink? GetPreferredLink(List<SessionizeApiLink>? links)
@@ -455,6 +627,7 @@
             speaker.HasErrors = true;
             speaker.ErrorMessage = string.Join("; ", errors);
             speaker.IsSelected = false;
+            Logger.LogDebug("Speaker '{FullName}' flagged with errors: {ErrorMessage}", speaker.FullName, speaker.ErrorMessage);
         }
     }
 
@@ -479,6 +652,8 @@
         var selectedSpeakers = speakers.Where(s => s.IsSelected && !s.HasErrors).ToList();
         totalProcessed = selectedSpeakers.Count;
 
+        Logger.LogInformation("Processing {SelectedCount} selected speakers for badge '{BadgeTitle}' (ID {BadgeIdValue})", totalProcessed, badge?.Title, badgeIdValue);
+
         foreach (var speaker in selectedSpeakers)
         {
             var result = new GrantResult
@@ -489,6 +664,8 @@
 
             try
             {
+                Logger.LogDebug("Granting badge {BadgeIdValue} to '{FullName}' ({ProfileUrl})", badgeIdValue, speaker.FullName, speaker.ProfileUrl);
+
                 var recipient = new Recipient
                 {
                     ProfileUri = speaker.ProfileUrl,
@@ -502,12 +679,16 @@
                 result.Success = true;
                 result.Message = "Badge granted successfully";
                 successfulGrants++;
+                Logger.LogInformation("Granted badge {BadgeIdValue} to '{FullName}' ({ProfileUrl})", badgeIdValue, speaker.FullName, speaker.ProfileUrl);
             }
             catch (Exception ex)
             {
                 result.Success = false;
                 result.Message = $"Error: {ex.Message}";
+
                 failedGrants++;
+                Logger.LogWarning(ex.StackTrace, "Failed to grant badge {BadgeIdValue} to '{FullName}' ({ProfileUrl}): {ErrorMessage}", badgeIdValue, speaker.FullName, speaker.ProfileUrl, ex.Message);
+                Logger.LogError(ex, "Failed to grant badge {BadgeIdValue} to '{FullName}' ({ProfileUrl})", badgeIdValue, speaker.FullName, speaker.ProfileUrl);
             }
 
             grantResults.Add(result);
@@ -519,6 +700,8 @@
         isProcessing = false;
         currentStep = 3;
 
+        Logger.LogInformation("Sessionize import complete for badge {BadgeIdValue}: {SuccessfulGrants} succeeded, {FailedGrants} failed out of {TotalProcessed}", badgeIdValue, successfulGrants, failedGrants, totalProcessed);
+
         if (successfulGrants > 0)
         {
             successMessage = $"Successfully granted {successfulGrants} badges to Sessionize speakers!";
@@ -529,6 +712,8 @@
     {
         currentStep = 1;
         sessionizeUrl = "";
+        importSource = ImportSource.Url;
+        selectedFile = null;
         speakers.Clear();
         grantResults.Clear();
         errorMessage = "";
@@ -542,6 +727,12 @@
     {
         if (string.IsNullOrEmpty(url)) return "";
         return url.Length > 50 ? url[..50] + "..." : url;
+    }
+
+    private enum ImportSource
+    {
+        Url,
+        File
     }
 
     // API Models

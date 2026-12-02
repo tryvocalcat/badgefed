@@ -554,16 +554,21 @@
 
     protected override void OnInitialized()
     {
-        badges = LocalDbService.GetAllBadgeDefinitions(true, "a.Featured = TRUE")?
+        var featuredBadges = LocalDbService.GetAllBadgeDefinitions(true, "a.Featured = TRUE")?
             .OrderBy(_ => Random.Shared.Next())
             .ToList();
-        filteredBadges = badges;
 
-        foreach (var badge in badges ?? Enumerable.Empty<Badge>())
+        foreach (var badge in featuredBadges ?? Enumerable.Empty<Badge>())
         {
             var stats = LocalDbService.GetBadgeStats(badge.Id);
             badgeStats[badge.Id] = stats;
         }
+
+        // Badges nobody has earned yet are not worth exploring.
+        badges = featuredBadges?
+            .Where(b => badgeStats.TryGetValue(b.Id, out var stats) && stats.IssuedCount > 0)
+            .ToList();
+        filteredBadges = badges;
 
         otherIssuers = LocalDbService.GetAllFollowedIssuers(true)
             ?.Where(i => i.TotalIssued > 0)

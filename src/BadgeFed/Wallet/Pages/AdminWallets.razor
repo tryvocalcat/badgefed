@@ -1,0 +1,403 @@
+@page "/admin/wallets"
+@using BadgeFed.Oidc
+@using BadgeFed.Social
+@using BadgeFed.Wallet.Models
+@using BadgeFed.Wallet.Services
+@using Microsoft.AspNetCore.Authorization
+@inject IServiceProvider Services
+@inject WalletDbService WalletDb
+@inject BadgeSocialService BadgeSocial
+@inject SocialImageService SocialImages
+@inject NavigationManager Nav
+@rendermode InteractiveServer
+@layout BadgeFed.Components.Layouts.AdminLayout
+@attribute [Authorize(Roles = "admin")]
+
+<div class="container is-fluid">
+    <nav class="breadcrumb" aria-label="breadcrumbs">
+        <ul>
+            <li><a href="/admin">Dashboard</a></li>
+            <li class="is-active"><a href="#" aria-current="page">Wallets</a></li>
+        </ul>
+    </nav>
+
+    <div class="level">
+        <div class="level-left">
+            <div class="level-item">
+                <div>
+                    <h1 class="title">User Wallets</h1>
+                    <p class="subtitle">Manage the badge wallets held by recipients on this instance</p>
+                </div>
+            </div>
+        </div>
+        <div class="level-right">
+            <div class="level-item">
+                <button class="button is-light" @onclick="Load">
+                    <span class="icon"><i class="fas fa-sync"></i></span>
+                    <span>Refresh</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    @if (_notice is not null)
+    {
+        <div class="notification @_noticeClass">
+            <button class="delete" @onclick="() => _notice = null"></button>
+            @_notice
+        </div>
+    }
+
+    <div class="columns">
+        <div class="column is-3">
+            <div class="box has-text-centered">
+                <p class="heading">Wallet users</p>
+                <p class="title">@_users.Count</p>
+            </div>
+        </div>
+        <div class="column is-3">
+            <div class="box has-text-centered">
+                <p class="heading">Badges held</p>
+                <p class="title">@_badgeCounts.Values.Sum()</p>
+            </div>
+        </div>
+        <div class="column is-3">
+            <div class="box has-text-centered">
+                <p class="heading">Profile links</p>
+                <p class="title">@_linkCounts.Values.Sum()</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="field">
+        <div class="control has-icons-left">
+            <input class="input" type="text" placeholder="Search by handle, name, or domain"
+                   @bind="_search" @bind:event="oninput" />
+            <span class="icon is-left"><i class="fas fa-search"></i></span>
+        </div>
+    </div>
+
+    @if (_users.Count == 0)
+    {
+        <div class="notification is-info is-light">No wallet users yet.</div>
+    }
+    else
+    {
+        <div class="card">
+            <div class="card-content">
+                <table class="table is-fullwidth is-striped is-hoverable">
+                    <thead>
+                        <tr>
+                            <th>User</th>
+                            <th>Handle</th>
+                            <th>Domain</th>
+                            <th class="has-text-centered">Badges</th>
+                            <th class="has-text-centered">Links</th>
+                            <th>Created</th>
+                            <th class="has-text-right">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var user in FilteredUsers)
+                        {
+                            <tr>
+                                <td>
+                                    <div class="is-flex is-align-items-center">
+                                        @if (!string.IsNullOrWhiteSpace(user.AvatarUrl))
+                                        {
+                                            <figure class="image is-32x32 mr-2">
+                                                <img class="is-rounded" src="@user.AvatarUrl" alt="" />
+                                            </figure>
+                                        }
+                                        <span>@(string.IsNullOrWhiteSpace(user.DisplayName) ? user.Slug : user.DisplayName)</span>
+                                    </div>
+                                </td>
+                                <td><code>@user.FediverseHandle</code></td>
+                                <td>@user.Domain</td>
+                                <td class="has-text-centered">@BadgeCount(user.Id)</td>
+                                <td class="has-text-centered">@LinkCount(user.Id)</td>
+                                <td>@user.CreatedUtc.ToLocalTime().ToString("MMM d, yyyy")</td>
+                                <td class="has-text-right">
+                                    <div class="buttons is-right">
+                                        <a class="button is-small" href="/@user.Slug" target="_blank" rel="noopener">
+                                            <span class="icon"><i class="fas fa-external-link-alt"></i></span>
+                                            <span>Profile</span>
+                                        </a>
+                                        <button class="button is-small is-info is-light" @onclick="() => Inspect(user)">
+                                            <span class="icon"><i class="fas fa-eye"></i></span>
+                                            <span>Details</span>
+                                        </button>
+                                        <button class="button is-small is-danger is-light" @onclick="() => ConfirmDelete(user)">
+                                            <span class="icon"><i class="fas fa-trash"></i></span>
+                                            <span>Delete</span>
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+</div>
+
+<!-- Details modal -->
+@if (_inspected is not null)
+{
+    <div class="modal is-active">
+        <div class="modal-background" @onclick="CloseInspect"></div>
+        <div class="modal-card">
+            <header class="modal-card-head">
+                <p class="modal-card-title">@(string.IsNullOrWhiteSpace(_inspected.DisplayName) ? _inspected.Slug : _inspected.DisplayName)</p>
+                <button class="delete" aria-label="close" @onclick="CloseInspect"></button>
+            </header>
+            <section class="modal-card-body">
+                <p class="mb-2"><strong>Handle:</strong> <code>@_inspected.FediverseHandle</code></p>
+                @if (!string.IsNullOrWhiteSpace(_inspected.Bio))
+                {
+                    <p class="mb-4">@_inspected.Bio</p>
+                }
+
+                <h3 class="title is-6">Badges (@_inspectedBadges.Count)</h3>
+                @if (_inspectedBadges.Count == 0)
+                {
+                    <p class="has-text-grey mb-4">No badges.</p>
+                }
+                else
+                {
+                    <table class="table is-fullwidth is-narrow">
+                        <thead>
+                            <tr>
+                                <th>Title</th>
+                                <th>Issuer</th>
+                                <th>Received</th>
+                                <th class="has-text-right">Visibility</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var badge in _inspectedBadges)
+                            {
+                                <tr>
+                                    <td>@badge.Title</td>
+                                    <td>@(badge.IssuerName ?? "—")</td>
+                                    <td>@badge.ReceivedUtc.ToLocalTime().ToString("MMM d, yyyy")</td>
+                                    <td class="has-text-right">
+                                        <button class="button is-small @(badge.Hidden ? "is-light" : "is-success is-light")"
+                                                @onclick="() => ToggleBadgeHidden(badge)">
+                                            <span class="icon">
+                                                <i class="fas @(badge.Hidden ? "fa-eye-slash" : "fa-eye")"></i>
+                                            </span>
+                                            <span>@(badge.Hidden ? "Hidden" : "Visible")</span>
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+
+                <h3 class="title is-6 mt-4">Links (@_inspectedLinks.Count)</h3>
+                @if (_inspectedLinks.Count == 0)
+                {
+                    <p class="has-text-grey">No links.</p>
+                }
+                else
+                {
+                    <table class="table is-fullwidth is-narrow">
+                        <thead>
+                            <tr>
+                                <th>Provider</th>
+                                <th>URL</th>
+                                <th class="has-text-centered">Verified</th>
+                                <th class="has-text-right">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var link in _inspectedLinks)
+                            {
+                                <tr>
+                                    <td>@(link.Provider ?? "—")</td>
+                                    <td><a href="@link.Url" target="_blank" rel="noopener">@link.Url</a></td>
+                                    <td class="has-text-centered">
+                                        @if (link.Verified)
+                                        {
+                                            <span class="tag is-success">Verified</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="tag is-light">No</span>
+                                        }
+                                    </td>
+                                    <td class="has-text-right">
+                                        <button class="button is-small is-danger is-light" @onclick="() => DeleteLink(link)">
+                                            <span class="icon"><i class="fas fa-trash"></i></span>
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </section>
+            <footer class="modal-card-foot">
+                <button class="button" @onclick="CloseInspect">Close</button>
+            </footer>
+        </div>
+    </div>
+}
+
+<!-- Delete confirmation modal -->
+@if (_pendingDelete is not null)
+{
+    <div class="modal is-active">
+        <div class="modal-background" @onclick="CancelDelete"></div>
+        <div class="modal-card">
+            <header class="modal-card-head">
+                <p class="modal-card-title">Delete wallet</p>
+                <button class="delete" aria-label="close" @onclick="CancelDelete"></button>
+            </header>
+            <section class="modal-card-body">
+                <p>
+                    Permanently delete the wallet for
+                    <strong>@(string.IsNullOrWhiteSpace(_pendingDelete.DisplayName) ? _pendingDelete.Slug : _pendingDelete.DisplayName)</strong>
+                    (<code>@_pendingDelete.FediverseHandle</code>)?
+                </p>
+                <p class="mt-2 has-text-danger">
+                    This removes @BadgeCount(_pendingDelete.Id) badge(s) and @LinkCount(_pendingDelete.Id) link(s).
+                    This action cannot be undone.
+                </p>
+            </section>
+            <footer class="modal-card-foot">
+                <button class="button is-danger" @onclick="DeleteUser">
+                    <span class="icon"><i class="fas fa-trash"></i></span>
+                    <span>Delete permanently</span>
+                </button>
+                <button class="button" @onclick="CancelDelete">Cancel</button>
+            </footer>
+        </div>
+    </div>
+}
+
+@code {
+    private List<WalletUser> _users = new();
+    private Dictionary<long, int> _badgeCounts = new();
+    private Dictionary<long, int> _linkCounts = new();
+    private string _search = string.Empty;
+
+    private string? _notice;
+    private string _noticeClass = "is-success";
+
+    private WalletUser? _inspected;
+    private List<WalletBadge> _inspectedBadges = new();
+    private List<WalletLink> _inspectedLinks = new();
+
+    private WalletUser? _pendingDelete;
+
+    protected override void OnInitialized() => Load();
+
+    private void Load()
+    {
+        _users = WalletDb.GetAllUsers();
+        _badgeCounts = WalletDb.GetBadgeCountsByUser();
+        _linkCounts = WalletDb.GetLinkCountsByUser();
+    }
+
+    private IEnumerable<WalletUser> FilteredUsers
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(_search))
+            {
+                return _users;
+            }
+
+            var term = _search.Trim();
+            return _users.Where(u =>
+                (u.DisplayName?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+                || u.Slug.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || u.Domain.Contains(term, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    private int BadgeCount(long userId) => _badgeCounts.TryGetValue(userId, out var c) ? c : 0;
+    private int LinkCount(long userId) => _linkCounts.TryGetValue(userId, out var c) ? c : 0;
+
+    private void Inspect(WalletUser user)
+    {
+        _inspected = user;
+        _inspectedBadges = WalletDb.GetBadges(user.Id);
+        _inspectedLinks = WalletDb.GetLinks(user.Id);
+    }
+
+    private void CloseInspect()
+    {
+        _inspected = null;
+        _inspectedBadges = new();
+        _inspectedLinks = new();
+    }
+
+    private void ToggleBadgeHidden(WalletBadge badge)
+    {
+        if (_inspected is null)
+        {
+            return;
+        }
+
+        WalletDb.SetBadgeHidden(_inspected.Id, badge.Id, !badge.Hidden);
+        badge.Hidden = !badge.Hidden;
+    }
+
+    private void DeleteLink(WalletLink link)
+    {
+        if (_inspected is null)
+        {
+            return;
+        }
+
+        WalletDb.DeleteLink(_inspected.Id, link.Id);
+        _inspectedLinks.Remove(link);
+        _linkCounts[_inspected.Id] = LinkCount(_inspected.Id) - 1;
+    }
+
+    private void ConfirmDelete(WalletUser user) => _pendingDelete = user;
+
+    private void CancelDelete() => _pendingDelete = null;
+
+    private async Task DeleteUser()
+    {
+        if (_pendingDelete is null)
+        {
+            return;
+        }
+
+        var handle = _pendingDelete.FediverseHandle;
+        try
+        {
+            BadgeSocial.PrepareAccountDeletion(_pendingDelete);
+        }
+        catch (SocialValidationException ex)
+        {
+            _notice = ex.Message;
+            _noticeClass = "is-warning";
+            return;
+        }
+        SocialImages.Clean(_pendingDelete.Id);
+        var oidcGrantCleanup = Services.GetService<IOidcGrantCleanupService>();
+        if (oidcGrantCleanup != null)
+        {
+            await oidcGrantCleanup.DeleteBySubjectAsync(OidcIdentity.Subject(_pendingDelete));
+        }
+        WalletDb.DeleteUser(_pendingDelete.Id);
+
+        if (_inspected?.Id == _pendingDelete.Id)
+        {
+            CloseInspect();
+        }
+
+        _pendingDelete = null;
+        _notice = $"Deleted wallet {handle}.";
+        _noticeClass = "is-success";
+        Load();
+    }
+}

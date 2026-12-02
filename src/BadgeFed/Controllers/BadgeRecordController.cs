@@ -1,7 +1,10 @@
 using BadgeFed.Models;
 using BadgeFed.Services;
 using Microsoft.AspNetCore.Mvc;
-using System.Collections.Concurrent;
+using BadgeFed.Social;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using ActivityPubDotNet.Core;
 
 namespace BadgeFed.Controllers
 {
@@ -14,14 +17,45 @@ namespace BadgeFed.Controllers
         private readonly ILogger<BadgeController> _logger;
         private readonly FederationAnalyticsService _analytics;
 
-        private static ConcurrentDictionary<string, string> _notesInMemoryCache = new ConcurrentDictionary<string, string>();
+        private readonly SocialStore _social;
 
-        public BadgeController(LocalScopedDb localDbService, BadgeService badgeService, ILogger<BadgeController> logger, FederationAnalyticsService analytics)
+        public BadgeController(LocalScopedDb localDbService, BadgeService badgeService, ILogger<BadgeController> logger, FederationAnalyticsService analytics, SocialStore social)
         {
             _localDbService = localDbService;
             _badgeService = badgeService;
             _logger = logger;
             _analytics = analytics;
+            _social = social;
+        }
+
+        [HttpGet("{noteId}/comments")]
+        public IActionResult GetReplies(string noteId, [FromQuery] bool page = false, [FromQuery] long after = 0)
+        {
+            if (after < 0) return BadRequest("Invalid replies page cursor.");
+            var record = _localDbService.GetGrantByNoteId(noteId);
+            if (record == null || !HasPublicReplies(record, noteId)) return NotFound();
+            var first = _social.ReplyPage(Request.Host.Host, record.NoteId, page ? after : 0);
+            Response.Headers.CacheControl = "no-cache";
+            var body = page
+                ? JsonSerializer.SerializeToNode(first)!.AsObject()
+                : JsonSerializer.SerializeToNode(new ActivityPubNote.Collection { Id = first.PartOf, First = first })!.AsObject();
+            body["@context"] = "https://www.w3.org/ns/activitystreams";
+            return Content(body.ToJsonString(), "application/activity+json");
+        }
+
+        private bool HasPublicReplies(BadgeRecord record, string noteId)
+        {
+            if (record.IsExternal || !Uri.TryCreate(record.NoteId, UriKind.Absolute, out var canonical)
+                || !canonical.Authority.Equals(Request.Host.Value, StringComparison.OrdinalIgnoreCase)
+                || canonical.AbsolutePath != $"/grant/{Uri.EscapeDataString(noteId)}")
+                return false;
+            try { BadgeSocialService.PublicBadge(_localDbService, record.NoteId); }
+            catch (SocialValidationException ex)
+            {
+                _logger.LogDebug("Replies unavailable for badge {NoteId}: {Reason}", noteId, ex.Message);
+                return false;
+            }
+            return true;
         }
 
         [HttpGet("{noteId}")]
@@ -46,26 +80,8 @@ namespace BadgeFed.Controllers
                 return Redirect($"/view/grant/{noteId}");
             }
 
-            _logger.LogDebug("Checking in-memory cache for noteId: {NoteId}", noteId);
-            if (_notesInMemoryCache.ContainsKey(noteId))
-            {
-                _logger.LogInformation("[{RequestHost}] Serving badge grant {NoteId} from in-memory cache", Request.Host, noteId);
-                
-                _analytics.TrackEvent(
-                    FederationEventType.BadgeRequested,
-                    objectUri: $"https://{Request.Host}/grant/{noteId}",
-                    remoteHost: Request.Headers["X-Forwarded-For"].FirstOrDefault() ?? Request.HttpContext.Connection.RemoteIpAddress?.ToString(),
-                    requestIp: Request.HttpContext.Connection.RemoteIpAddress?.ToString(),
-                    userAgent: userAgent);
-
-                // Add caching headers - cache for 24 hours (86400 seconds)
-                Response.Headers.Add("Cache-Control", "public, max-age=86400");
-                Response.Headers.Add("Expires", DateTime.UtcNow.AddHours(24).ToString("R"));
-                
-                return Content(_notesInMemoryCache[noteId], "application/activity+json");
-            }
-
             var record = _localDbService.GetGrantByNoteId(noteId);
+            if (record == null) return NotFound();
 
             if (record.IsExternal)
             {
@@ -88,6 +104,8 @@ namespace BadgeFed.Controllers
             record.Actor = actor;
             
             var note = _badgeService.GetNoteFromBadgeRecord(record);
+            if (HasPublicReplies(record, noteId))
+                note.Replies.First = _social.ReplyPage(Request.Host.Host, record.NoteId, 0);
 
             var options = new System.Text.Json.JsonSerializerOptions
             {
@@ -95,12 +113,9 @@ namespace BadgeFed.Controllers
             };
 
             var json = System.Text.Json.JsonSerializer.Serialize(note, options);
+            json = json.Replace("\"_context\":", "\"@context\":");
 
-            _notesInMemoryCache[noteId] = json;
-            
-            // Add caching headers - cache for 24 hours (86400 seconds)
-            Response.Headers.Add("Cache-Control", "public, max-age=86400");
-            Response.Headers.Add("Expires", DateTime.UtcNow.AddHours(24).ToString("R"));
+            Response.Headers.CacheControl = "no-cache";
             
             return Content(json, "application/activity+json");
         }

@@ -15,5 +15,6 @@
   <ItemGroup>
     <ProjectReference Include="..\BadgeFed\BadgeFed.csproj" />
     <ProjectReference Include="..\ActivityPub.Testing\ActivityPub.Testing.csproj" />
+    <None Include="..\BadgeFed\assets\migrations\2.4.0_fix_badgerecord_badge_fk.sql" Link="2.4.0_fix_badgerecord_badge_fk.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

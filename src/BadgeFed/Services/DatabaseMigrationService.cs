@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace BadgeFed.Services;
 
@@ -86,7 +87,7 @@ public class DatabaseMigrationService
         using var connection = _dbService.GetConnection();
         connection.Open();
 
-        var command = connection.CreateCommand();
+        using var command = connection.CreateCommand();
         command.CommandText = "SELECT Version, Name, AppliedAt, Checksum FROM DbMigrations ORDER BY Version DESC";
 
         using var reader = command.ExecuteReader();
@@ -196,34 +197,58 @@ public class DatabaseMigrationService
         {
             using var connection = _dbService.GetConnection();
             connection.Open();
-            using var transaction = connection.BeginTransaction();
 
-            // Split the migration content by semicolon and execute each statement
-            var statements = SplitSqlStatements(migration.Content);
-
-            foreach (var statement in statements)
+            // SQLite requires foreign keys to be disabled outside the rebuild transaction.
+            var rebuild = migration.Version == "2.4.0";
+            var foreignKeysEnabled = false;
+            if (rebuild)
             {
-                if (!string.IsNullOrWhiteSpace(statement))
-                {
-                    var command = connection.CreateCommand();
-                    command.CommandText = statement;
-                    command.Transaction = transaction;
-                    command.ExecuteNonQuery();
-                }
+                using var pragma = connection.CreateCommand();
+                pragma.CommandText = "PRAGMA foreign_keys;";
+                foreignKeysEnabled = Convert.ToInt32(pragma.ExecuteScalar()) != 0;
+                pragma.CommandText = "PRAGMA foreign_keys = OFF;";
+                pragma.ExecuteNonQuery();
             }
+            try
+            {
+                using var transaction = connection.BeginTransaction();
 
-            // Record the migration as applied
-            var recordCommand = connection.CreateCommand();
-            recordCommand.Transaction = transaction;
-            recordCommand.CommandText = @"
+                // Split the migration content by semicolon and execute each statement
+                var statements = SplitSqlStatements(migration.Content);
+
+                foreach (var statement in statements)
+                {
+                    if (!string.IsNullOrWhiteSpace(statement))
+                    {
+                        using var command = connection.CreateCommand();
+                        command.CommandText = statement;
+                        command.Transaction = transaction;
+                        command.ExecuteNonQuery();
+                    }
+                }
+
+                // Record the migration as applied
+                using var recordCommand = connection.CreateCommand();
+                recordCommand.Transaction = transaction;
+                recordCommand.CommandText = @"
                 INSERT INTO DbMigrations (Version, Name, AppliedAt, Checksum)
                 VALUES (@Version, @Name, CURRENT_TIMESTAMP, @Checksum)";
-            recordCommand.Parameters.AddWithValue("@Version", migration.Version);
-            recordCommand.Parameters.AddWithValue("@Name", migration.Name);
-            recordCommand.Parameters.AddWithValue("@Checksum", migration.Checksum);
-            recordCommand.ExecuteNonQuery();
+                recordCommand.Parameters.AddWithValue("@Version", migration.Version);
+                recordCommand.Parameters.AddWithValue("@Name", migration.Name);
+                recordCommand.Parameters.AddWithValue("@Checksum", migration.Checksum);
+                recordCommand.ExecuteNonQuery();
 
-            transaction.Commit();
+                transaction.Commit();
+            }
+            finally
+            {
+                if (rebuild && foreignKeysEnabled)
+                {
+                    using var pragma = connection.CreateCommand();
+                    pragma.CommandText = "PRAGMA foreign_keys = ON;";
+                    pragma.ExecuteNonQuery();
+                }
+            }
             
             Console.WriteLine($"Successfully applied migration: {migration.Version} - {migration.Name}");
             return true;
@@ -315,6 +340,14 @@ public class DatabaseMigrationService
                 // Check for statement separator
                 if (currentChar == ';')
                 {
+                    // Don't split inside a trigger body (BEGIN ... END); its inner
+                    // statements are themselves terminated by semicolons.
+                    if (IsInsideTriggerBody(currentStatement))
+                    {
+                        currentStatement.Append(currentChar);
+                        continue;
+                    }
+
                     var statement = currentStatement.ToString().Trim();
                     if (!string.IsNullOrEmpty(statement))
                     {
@@ -372,5 +405,21 @@ public class DatabaseMigrationService
     private int CompareVersions(string version1, string version2)
     {
         return Version.Parse(version1).CompareTo(Version.Parse(version2));
+    }
+
+    private static readonly Regex BeginKeywordRegex = new(@"\bBEGIN\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex EndKeywordRegex = new(@"\bEND\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>
+    /// Determines whether the statement built so far is inside an unterminated trigger body,
+    /// i.e. it has more BEGIN keywords than END keywords. Semicolons encountered in that state
+    /// terminate statements within the trigger body rather than the trigger itself.
+    /// </summary>
+    private static bool IsInsideTriggerBody(StringBuilder statement)
+    {
+        var text = statement.ToString();
+        var beginCount = BeginKeywordRegex.Matches(text).Count;
+        var endCount = EndKeywordRegex.Matches(text).Count;
+        return beginCount > endCount;
     }
 }

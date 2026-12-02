@@ -21,15 +21,26 @@ namespace BadgeFed.Services
             var encodedUrl = Uri.EscapeDataString(statusUrl);
             var response = await client.GetAsync($"https://{instanceHost}/api/v2/search?q={encodedUrl}&type=statuses&resolve=true&limit=1");
 
+            Console.WriteLine($"ResolveStatusAsync: GET https://{instanceHost}/api/v2/search?q={encodedUrl}&type=statuses&resolve=true&limit=1");
+
             if (!response.IsSuccessStatusCode) return null;
 
             var json = await response.Content.ReadAsStringAsync();
-            var doc = JsonDocument.Parse(json);
-            var statuses = doc.RootElement.GetProperty("statuses");
 
-            if (statuses.GetArrayLength() == 0) return null;
+            try {
 
-            return statuses[0];
+                var doc = JsonDocument.Parse(json);
+                var statuses = doc.RootElement.GetProperty("statuses");
+
+                if (statuses.GetArrayLength() == 0) return null;
+
+                return statuses[0];
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Error parsing JSON response: {json}. Exception: {ex.Message}");
+                return null;
+            }
         }
 
         /// <summary>
@@ -91,9 +102,12 @@ namespace BadgeFed.Services
         /// <summary>
         /// Post a reply (comment) to a status. Optionally attach media IDs.
         /// </summary>
-        public async Task<JsonElement?> ReplyAsync(string instanceHost, string accessToken, string inReplyToId, string content, List<string>? mediaIds = null)
+        public async Task<JsonElement?> ReplyAsync(string instanceHost, string accessToken, string inReplyToId, string content,
+            List<string>? mediaIds = null, string? idempotencyKey = null)
         {
             var client = CreateClient(instanceHost, accessToken);
+            if (!string.IsNullOrEmpty(idempotencyKey))
+                client.DefaultRequestHeaders.Add("Idempotency-Key", idempotencyKey);
 
             var formData = new Dictionary<string, string>
             {
@@ -150,8 +164,40 @@ namespace BadgeFed.Services
 
             if (!response.IsSuccessStatusCode) return null;
 
-            var json = await response.Content.ReadAsStringAsync();
-            return JsonDocument.Parse(json).RootElement;
+            using var initial = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var media = initial.RootElement.Clone();
+            if (response.StatusCode != System.Net.HttpStatusCode.Accepted) return media;
+            var id = media.GetProperty("id").GetString();
+            for (var attempt = 0; attempt < 10; attempt++)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1));
+                using var ready = await client.GetAsync($"https://{instanceHost}/api/v1/media/{Uri.EscapeDataString(id!)}");
+                if (ready.StatusCode == System.Net.HttpStatusCode.PartialContent) continue;
+                if (!ready.IsSuccessStatusCode) return null;
+                using var document = JsonDocument.Parse(await ready.Content.ReadAsStringAsync());
+                return document.RootElement.Clone();
+            }
+            throw new HttpRequestException("The image is still processing on your instance. Please try uploading again later.");
+        }
+
+        public async Task<bool> UpdateAccountPreferencesAsync(
+            string instanceHost,
+            string accessToken,
+            bool locked,
+            string defaultPrivacy)
+        {
+            var client = CreateClient(instanceHost, accessToken);
+            var content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["locked"] = locked ? "true" : "false",
+                ["source[privacy]"] = defaultPrivacy
+            });
+
+            using var response = await client.PatchAsync(
+                $"https://{instanceHost}/api/v1/accounts/update_credentials",
+                content);
+
+            return response.IsSuccessStatusCode;
         }
 
         /// <summary>
@@ -231,6 +277,7 @@ namespace BadgeFed.Services
             var client = _httpClientFactory.CreateClient("MastodonApi");
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
             client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("BadgeFed/1.0 (+https://badgefed.org)");
             return client;
         }
     }

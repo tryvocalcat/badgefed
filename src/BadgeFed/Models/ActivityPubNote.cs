@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using BadgeFed.Models;
 
@@ -46,6 +47,7 @@ public class ActivityPubNote
     public string AttributedTo { get; set; }
 
     [JsonPropertyName("attachment")]
+    [JsonConverter(typeof(SingleOrArrayConverter<object>))]
     public List<object> Attachment { get; set; } = new List<object>();
 
     [JsonPropertyName("vocalcat:badgeAssertion")]
@@ -55,15 +57,18 @@ public class ActivityPubNote
     public object OpenBadge { get; set; }
 
     [JsonPropertyName("to")]
+    [JsonConverter(typeof(SingleOrArrayConverter<string>))]
     public List<string> To { get; set; } = new List<string> { "https://www.w3.org/ns/activitystreams#Public" };
 
     [JsonPropertyName("cc")]
+    [JsonConverter(typeof(SingleOrArrayConverter<string>))]
     public List<string> Cc { get; set; } = new List<string>();
 
     [JsonPropertyName("published")]
     public DateTime Published { get; set; } = DateTime.UtcNow;
 
     [JsonPropertyName("tag")]
+    [JsonConverter(typeof(SingleOrArrayConverter<Tag>))]
     public List<Tag> Tags { get; set; } = [];
 
     [JsonPropertyName("replies")]
@@ -111,11 +116,16 @@ public class ActivityPubNote
 
     public class CollectionPage
     {
+        [JsonPropertyName("id")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Id { get; set; }
+
         [JsonPropertyName("type")]
         public string Type { get; set; } = "CollectionPage";
 
         [JsonPropertyName("next")]
-        public string Next { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Next { get; set; }
 
         [JsonPropertyName("partOf")]
         public string PartOf { get; set; }
@@ -125,3 +135,26 @@ public class ActivityPubNote
     }
 }
 
+public sealed class SingleOrArrayConverter<T> : JsonConverter<List<T>>
+{
+    public override List<T> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Null)
+        {
+            return [];
+        }
+
+        if (reader.TokenType == JsonTokenType.StartArray)
+        {
+            return JsonSerializer.Deserialize<List<T>>(ref reader, options) ?? [];
+        }
+
+        var item = JsonSerializer.Deserialize<T>(ref reader, options);
+        return item is null ? [] : [item];
+    }
+
+    public override void Write(Utf8JsonWriter writer, List<T> value, JsonSerializerOptions options)
+    {
+        JsonSerializer.Serialize(writer, value, options);
+    }
+}

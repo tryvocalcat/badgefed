@@ -9,6 +9,7 @@ using BadgeFed.Core;
 namespace BadgeFed.Controllers
 {
     [ApiController]
+    [ServiceFilter(typeof(BadgeFed.Social.BadgeSocialInboxFilter))]
     [Route("inbox")]
     public class InboxController : ControllerBase
     {
