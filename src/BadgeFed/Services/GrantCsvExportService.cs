@@ -22,10 +22,11 @@ namespace BadgeFed.Services
             "FingerPrint",
             "NoteId",
             "IsExternal",
-            "Visibility"
+            "Visibility",
+            "AcceptanceUrl"
         };
 
-        public string BuildCsv(IEnumerable<BadgeRecord> grants)
+        public string BuildCsv(IEnumerable<BadgeRecord> grants, string? baseUrl = null)
         {
             ArgumentNullException.ThrowIfNull(grants);
 
@@ -55,11 +56,26 @@ namespace BadgeFed.Services
                     grant.FingerPrint,
                     grant.NoteId,
                     grant.IsExternal.ToString(),
-                    grant.Visibility
+                    grant.Visibility,
+                    BuildAcceptanceUrl(grant, baseUrl)
                 });
             }
 
             return csv.ToString();
+        }
+
+        private static string BuildAcceptanceUrl(BadgeRecord grant, string? baseUrl)
+        {
+            if (string.IsNullOrEmpty(grant.AcceptKey))
+            {
+                return string.Empty;
+            }
+
+            var normalizedBase = string.IsNullOrEmpty(baseUrl)
+                ? string.Empty
+                : baseUrl.EndsWith('/') ? baseUrl : baseUrl + "/";
+
+            return $"{normalizedBase}accept/grant/{grant.Id}/{grant.AcceptKey}";
         }
 
         private static void AppendRow(StringBuilder csv, IEnumerable<string> values)

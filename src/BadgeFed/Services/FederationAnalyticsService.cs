@@ -8,17 +8,19 @@ public class FederationAnalyticsService
     private readonly LocalScopedDb _db;
     private readonly AnalyticsDbService _analyticsDb;
     private readonly ILogger<FederationAnalyticsService>? _logger;
+    private readonly AnalyticsEventWriter? _eventWriter;
 
-    public FederationAnalyticsService(LocalScopedDb db, ScopedAnalyticsDbService analyticsDb, ILogger<FederationAnalyticsService> logger)
-        : this(db, (AnalyticsDbService)analyticsDb, logger)
+    public FederationAnalyticsService(LocalScopedDb db, ScopedAnalyticsDbService analyticsDb, ILogger<FederationAnalyticsService> logger, AnalyticsEventWriter eventWriter)
+        : this(db, (AnalyticsDbService)analyticsDb, logger, eventWriter)
     {
     }
 
-    public FederationAnalyticsService(LocalScopedDb db, AnalyticsDbService analyticsDb, ILogger<FederationAnalyticsService>? logger = null)
+    public FederationAnalyticsService(LocalScopedDb db, AnalyticsDbService analyticsDb, ILogger<FederationAnalyticsService>? logger = null, AnalyticsEventWriter? eventWriter = null)
     {
         _db = db;
         _analyticsDb = analyticsDb;
         _logger = logger;
+        _eventWriter = eventWriter;
     }
 
     /// <summary>
@@ -39,7 +41,7 @@ public class FederationAnalyticsService
             {
                 var domain = segments[1];
                 var username = segments[2];
-                var actor = _db.GetActorByFilter($"Username = \"{username}\" AND Domain = \"{domain}\"");
+                var actor = _db.GetActorByFilter($"Username = '{username}' AND Domain = '{domain}'");
                 if (actor != null && !string.IsNullOrEmpty(actor.OwnerId))
                 {
                     var user = _db.GetUserById(actor.OwnerId);
@@ -63,6 +65,22 @@ public class FederationAnalyticsService
 
     public void TrackEvent(string eventType, string? actorUri = null, string? objectUri = null, string? targetUri = null, string? remoteHost = null, string? requestIp = null, string? userAgent = null, string? groupId = null)
     {
+        if (_eventWriter != null)
+        {
+            _eventWriter.TryEnqueue(new AnalyticsEvent(
+                _analyticsDb.DbPath,
+                eventType,
+                actorUri,
+                objectUri,
+                targetUri,
+                remoteHost,
+                requestIp,
+                userAgent,
+                groupId,
+                DateTime.UtcNow));
+            return;
+        }
+
         try
         {
             using var connection = _analyticsDb.GetConnection();

@@ -2,6 +2,7 @@
 @using BadgeFed.Services
 @inject NavigationManager NavManager
 @inject LocalScopedDb LocalDbService
+@inject FeatureFlags Features
 
 @rendermode InteractiveServer
 
@@ -36,7 +37,11 @@
                     <span>How to Accept</span>
                 </a>
                 @{ var instanceDescription = LocalDbService.GetInstanceDescription(); }
-                @if (!string.IsNullOrEmpty(instanceDescription.ProfileCTAUrl))
+                @if (Features.Wallet)
+                {
+                    <a class="navbar-item" href="/wallet"><span class="icon"><i class="fas fa-wallet"></i></span><span>Badge Wallet</span></a>
+                }
+                else if (!string.IsNullOrEmpty(instanceDescription.ProfileCTAUrl))
                 {
                     <a class="navbar-item" href="@CtaHelper.BuildCtaUrl(instanceDescription.ProfileCTAUrl, NavManager.Uri)" target="_blank" rel="noopener">
                         <span class="icon"><i class="fas fa-wallet"></i></span>

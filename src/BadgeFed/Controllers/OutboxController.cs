@@ -150,7 +150,7 @@ namespace BadgeFed.Controllers
         {
             Response.Headers["Vary"] = "Accept";
 
-            _logger.LogInformation("[{RequestHost}] Actor outbox request for {ActorName}@{Domain} - page: {Page}, maxId: {MaxId}, minId: {MinId}, attributedTo: {AttributedTo}", Request.Host, actorName, domain, page, maxId, minId, attributedTo);
+            _logger.LogDebug("[{RequestHost}] Actor outbox request for {ActorName}@{Domain} - page: {Page}, maxId: {MaxId}, minId: {MinId}, attributedTo: {AttributedTo}", Request.Host, actorName, domain, page, maxId, minId, attributedTo);
             
             var accept = Request.Headers["Accept"].ToString();
 
@@ -162,7 +162,7 @@ namespace BadgeFed.Controllers
 
             var recipientUris = await ResolveAttributedToUris(attributedTo);
 
-            var actor = _localDbService.GetActorByFilter($"Username = \"{actorName}\" AND Domain = \"{domain}\"");
+            var actor = _localDbService.GetActorByFilter($"Username = '{actorName}' AND Domain = '{domain}'");
 
             if (actor == null)
             {

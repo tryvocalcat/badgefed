@@ -477,7 +477,7 @@
             // Load actor information if available
             if (!string.IsNullOrEmpty(badgeRecord.IssuedBy))
             {
-                badgeRecord.Actor = LocalDbService.GetActorByFilter($"Uri = \"{badgeRecord.IssuedBy}\"") ?? new Models.Actor();
+                badgeRecord.Actor = LocalDbService.GetActorByFilter($"Uri = '{badgeRecord.IssuedBy}'") ?? new Models.Actor();
             }
         }
         catch (Exception ex)

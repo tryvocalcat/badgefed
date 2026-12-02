@@ -85,7 +85,7 @@ namespace BadgeFed.Controllers
                 return NotFound("No badges to notify");
             }
 
-            record.Actor = _localDbService.GetActorByFilter($"Uri = \"{record.IssuedBy}\"")!;
+            record.Actor = _localDbService.GetActorByFilter($"Uri = '{record.IssuedBy}'")!;
 
             var recipientEmail = email ?? record.IssuedToEmail;
 
@@ -142,7 +142,7 @@ namespace BadgeFed.Controllers
                 return NotFound("No badges to notify");
             }
 
-            record.Actor = _localDbService.GetActorByFilter($"Uri = \"{record.IssuedBy}\"")!;
+            record.Actor = _localDbService.GetActorByFilter($"Uri = '{record.IssuedBy}'")!;
 
             var recipientEmail = email ?? record.IssuedToEmail;
 

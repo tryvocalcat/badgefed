@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Data.SQLite;
 
 namespace BadgeFed.Services;
@@ -9,6 +10,7 @@ namespace BadgeFed.Services;
 /// </summary>
 public class AnalyticsDbService
 {
+    private static readonly ConcurrentDictionary<string, Lazy<bool>> InitializedDatabases = new(StringComparer.OrdinalIgnoreCase);
     private readonly string _connectionString;
     public readonly string DbPath;
 
@@ -29,8 +31,14 @@ public class AnalyticsDbService
             this.DbPath = LocalDbService.GetDbPath(dbPath);
         }
 
-        _connectionString = $"Data Source={DbPath};Version=3;";
-        EnsureCreated();
+        _connectionString = $"Data Source={DbPath};Version=3;Journal Mode=WAL;Default Timeout=30;";
+        _ = InitializedDatabases.GetOrAdd(
+            DbPath,
+            _ => new Lazy<bool>(() =>
+            {
+                EnsureCreated();
+                return true;
+            }, LazyThreadSafetyMode.ExecutionAndPublication)).Value;
     }
 
     public SQLiteConnection GetConnection()
@@ -40,21 +48,14 @@ public class AnalyticsDbService
 
     private void EnsureCreated()
     {
-        if (!File.Exists(DbPath))
-        {
-            using var connection = GetConnection();
-            connection.Open();
-            CreateSchema(connection);
-            connection.Close();
-        }
-        else
-        {
-            // Ensure schema exists even if file was created empty
-            using var connection = GetConnection();
-            connection.Open();
-            CreateSchema(connection);
-            connection.Close();
-        }
+        using var connection = GetConnection();
+        connection.Open();
+
+        using var busyTimeoutCommand = connection.CreateCommand();
+        busyTimeoutCommand.CommandText = "PRAGMA busy_timeout = 30000;";
+        busyTimeoutCommand.ExecuteNonQuery();
+
+        CreateSchema(connection);
     }
 
     private static void CreateSchema(SQLiteConnection connection)

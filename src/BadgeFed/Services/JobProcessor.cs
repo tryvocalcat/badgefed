@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using ActivityPubDotNet.Core;
 using System.Text.Json;
 using BadgeFed.Core;
+using BadgeFed.Social;
 
 namespace BadgeFed.Services;
 
@@ -9,11 +10,20 @@ public class JobProcessor
 {
     private readonly string[] _domains;
     private readonly int _maxJobsPerRun;
+    private readonly SocialStore _socialStore;
+    private readonly SocialTransport _socialTransport;
+    private readonly SocialImageService _socialImages;
+    private readonly bool _nativeSocialEnabled;
    
     public ILogger? Logger = null;
 
-    public JobProcessor(IConfiguration configuration, ILogger<JobProcessor>? logger = null)
+    public JobProcessor(IConfiguration configuration, SocialStore socialStore, SocialTransport socialTransport,
+        SocialImageService socialImages, ILogger<JobProcessor>? logger = null)
     {
+        _socialStore = socialStore;
+        _socialTransport = socialTransport;
+        _socialImages = socialImages;
+        _nativeSocialEnabled = new FeatureFlags(configuration).Social;
         _domains = configuration.GetSection("BadgesDomains").Get<string[]>() ?? new[] { "example.com" };
         _maxJobsPerRun = Environment.GetEnvironmentVariable("MAX_JOBS_PER_RUN") != null 
             ? int.Parse(Environment.GetEnvironmentVariable("MAX_JOBS_PER_RUN")!) 
@@ -47,7 +57,7 @@ public class JobProcessor
                 var queued = await QueuePendingGrantsAsync(db, domain);
                 if (queued > 0)
                 {
-                    Logger?.LogInformation("Queued {Count} grants for domain {Domain}", queued, domain);
+                    Logger?.LogDebug("Queued {Count} grants for domain {Domain}", queued, domain);
                 }
             } catch (Exception ex)
             {
@@ -59,7 +69,7 @@ public class JobProcessor
                 var notifyQueued = await QueuePendingNotifyGrantsAsync(db, domain);
                 if (notifyQueued > 0)
                 {
-                    Logger?.LogInformation("Queued {Count} notify grants for domain {Domain}", notifyQueued, domain);
+                    Logger?.LogDebug("Queued {Count} notify grants for domain {Domain}", notifyQueued, domain);
                 }
             } catch (Exception ex)
             {
@@ -75,6 +85,8 @@ public class JobProcessor
 
             try
             {
+                if (_nativeSocialEnabled)
+                    await QueueSocialDeliveries(domain);
                 // Process next queue work
                 jobsProcessed += await ProcessNextQueueWorkAsync(domain);
             } catch (Exception ex)
@@ -83,12 +95,38 @@ public class JobProcessor
             }
         }
         
+        if (_nativeSocialEnabled) _socialImages.Clean();
         return jobsProcessed;
+    }
+
+    private async Task QueueSocialDeliveries(string domain)
+    {
+        var queue = new JobQueueService(domain);
+        using (var connection = queue.GetQueueDbInstance().GetConnection())
+        {
+            connection.Open();
+            using var recovery = connection.CreateCommand();
+            recovery.CommandText = """
+                UPDATE Jobs SET Status='pending', StartedAt=NULL
+                WHERE JobType='social_delivery' AND Status='processing' AND StartedAt<@before
+                """;
+            recovery.Parameters.AddWithValue("@before", DateTime.UtcNow.AddMinutes(-2));
+            recovery.ExecuteNonQuery();
+        }
+        foreach (var delivery in _socialStore.Pending(domain))
+        {
+            var status = queue.GetExistingJobStatus("social_delivery", "social_delivery", delivery.Id);
+            if (status is "failed" or "completed" or "cancelled")
+                _socialStore.DeadLetter(delivery.Id);
+            else if (status == null)
+                await queue.AddJobAsync("social_delivery", delivery.Id, createdBy: "SocialOutbox",
+                    entityType: "social_delivery", entityId: delivery.Id);
+        }
     }
 
     private async Task<int> QueuePendingNotifyGrantsAsync(LocalScopedDb dbService, string domain)
     {
-        Logger?.LogInformation("Checking for pending notify grants to queue.");
+        Logger?.LogDebug("Checking for pending notify grants to queue.");
 
         var pendingIds = dbService.GetPendingNotifyGrantIds();
 
@@ -126,7 +164,7 @@ public class JobProcessor
 
     private async Task<int> QueuePendingGrantsAsync(LocalScopedDb dbService, string domain)
     {
-        Logger?.LogInformation("Checking for pending grants to queue.");
+        Logger?.LogDebug("Checking for pending grants to queue.");
 
         var pendingRecords = dbService.GetBadgeRecordsToProcess();
 
@@ -164,7 +202,7 @@ public class JobProcessor
 
     private async Task ProcessFollowersAsync(LocalScopedDb _dbService, BadgeProcessor _badgeProcessor)
     {
-        Logger?.LogInformation("Checking for followers to process.");
+        Logger?.LogDebug("Checking for followers to process.");
         var followers = _dbService.GetFollowersToProcess();
 
        // Console.WriteLine($"Processing followers: {followers.Count}");
@@ -191,15 +229,16 @@ public class JobProcessor
     {
         var jobQueue = new JobQueueService(domain, Logger as ILogger<JobQueueService>);
         
-        Logger?.LogInformation("Processing up to {MaxJobs} queue jobs for domain {Domain}", _maxJobsPerRun, domain);
+        Logger?.LogDebug("Processing up to {MaxJobs} queue jobs for domain {Domain}", _maxJobsPerRun, domain);
 
         var count = 0;
+        var socialProcessed = false;
         
         // Process multiple jobs in one run
         for (int i = 0; i < _maxJobsPerRun; i++)
         {
             // Peek at the highest priority / oldest message
-            var job = await jobQueue.GetNextJobAsync();
+            var job = await jobQueue.GetNextJobAsync(_nativeSocialEnabled && !socialProcessed);
             
             if (job == null)
             {
@@ -218,6 +257,17 @@ public class JobProcessor
                 // Process different job types
                 switch (job.JobType)
                 {
+                    case "social_delivery":
+                        socialProcessed = true;
+                        var deliveryId = JsonSerializer.Deserialize<string>(job.Payload ?? "")
+                            ?? throw new InvalidOperationException("Social delivery ID is required.");
+                        using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
+                        {
+                            var outcome = await _socialTransport.Deliver(domain, deliveryId, timeout.Token);
+                            await jobQueue.AddJobLogAsync(job.Id, outcome);
+                        }
+                        await jobQueue.CompleteJobAsync(job.Id);
+                        break;
                     case "accept_follow_request":
                         await ProcessAcceptFollowRequestJob(job, domain);
                         break;
@@ -253,6 +303,11 @@ public class JobProcessor
             {
                 Logger?.LogError(ex, "Failed to process job {JobId} of type {JobType}", job.Id, job.JobType);
                 await jobQueue.FailJobAsync(job.Id, ex.Message);
+                if (job.JobType == "social_delivery" && job.CurrentRetry >= job.MaxRetries)
+                {
+                    var failedId = JsonSerializer.Deserialize<string>(job.Payload ?? "");
+                    if (failedId != null) _socialStore.DeadLetter(failedId);
+                }
             }
             
             Logger?.LogInformation("Completed placeholder processing for job {JobId} ({JobNumber}/{MaxJobs})", job.Id, i + 1, _maxJobsPerRun);

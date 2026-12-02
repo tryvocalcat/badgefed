@@ -1,6 +1,7 @@
 @page "/admin/jobs"
 
 @using BadgeFed.Models
+@using BadgeFed.Social
 @using BadgeFed.Services
 @using Microsoft.AspNetCore.Authorization
 @using System.Text.Json
@@ -9,6 +10,8 @@
 @inject LocalScopedDb LocalDbService
 @inject IHttpContextAccessor HttpContextAccessor
 @inject CurrentUser CurrentUser
+@inject SocialStore SocialStore
+@inject ILogger<AdminJobs> Logger
 @rendermode InteractiveServer
 
 @layout BadgeFed.Components.Layouts.AdminLayout
@@ -279,7 +282,30 @@
                             </div>
                         }
 
-                        @if (!string.IsNullOrEmpty(selectedJob.Payload))
+                        @if (selectedJob.JobType == "social_delivery")
+                        {
+                            <div class="field">
+                                <label class="label" for="activitypub-payload">ActivityPub request body</label>
+                                @if (socialDelivery is { Payload: not "{}" } delivery)
+                                {
+                                    <textarea id="activitypub-payload" class="textarea is-family-monospace" rows="14" readonly>@FormatJsonPayload(delivery.Payload)</textarea>
+                                    <p class="help">Formatted JSON from the delivery outbox. Check Job Logs for the delivery outcome.</p>
+                                }
+                                else
+                                {
+                                    <p class="help">@(socialDeliveryError ?? "The original body is unavailable. It may have been cleared by an older build, skipped, or removed because the reply is no longer public.")</p>
+                                }
+                            </div>
+                            @if (socialDelivery is not null)
+                            {
+                                <p class="is-size-7" style="overflow-wrap:anywhere"><strong>Target actor:</strong> @socialDelivery.Target</p>
+                            }
+                            <details>
+                                <summary>Queue reference</summary>
+                                <pre>@selectedJob.Payload</pre>
+                            </details>
+                        }
+                        else if (!string.IsNullOrEmpty(selectedJob.Payload))
                         {
                             <div class="field">
                                 <label class="label">Payload</label>
@@ -335,6 +361,8 @@
 @code {
     private List<SimpleJob>? jobs;
     private SimpleJob? selectedJob;
+    private SocialDelivery? socialDelivery;
+    private string? socialDeliveryError;
     private List<JobLog> jobLogs = new();
     private Dictionary<string, int> queueStats = new();
     private string errorMessage = string.Empty;
@@ -481,8 +509,24 @@
     private async Task ViewJobDetails(long jobId)
     {
         selectedJob = jobs?.FirstOrDefault(j => j.Id == jobId);
+        socialDelivery = null;
+        socialDeliveryError = null;
         if (selectedJob != null)
         {
+            if (selectedJob.JobType == "social_delivery")
+            {
+                try
+                {
+                    var deliveryId = JsonSerializer.Deserialize<string>(selectedJob.Payload ?? "null")
+                        ?? throw new JsonException("Social delivery ID is required.");
+                    socialDelivery = SocialStore.InspectDelivery(LocalDbService, selectedJob.Domain, deliveryId);
+                }
+                catch (Exception ex) when (ex is JsonException or System.Data.SQLite.SQLiteException)
+                {
+                    Logger.LogError(ex, "Could not load ActivityPub payload for job {JobId}", jobId);
+                    socialDeliveryError = "Could not load the ActivityPub request body. Check the application logs.";
+                }
+            }
             await LoadJobLogs(jobId);
         }
     }
@@ -523,6 +567,8 @@
     private void CloseJobDetails()
     {
         selectedJob = null;
+        socialDelivery = null;
+        socialDeliveryError = null;
         jobLogs.Clear();
     }
 
@@ -623,7 +669,7 @@
         
         try
         {
-            var jsonDocument = JsonDocument.Parse(payload);
+            using var jsonDocument = JsonDocument.Parse(payload);
             return JsonSerializer.Serialize(jsonDocument, new JsonSerializerOptions { WriteIndented = true });
         }
         catch

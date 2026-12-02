@@ -1,0 +1,910 @@
+@page "/wallet"
+@using System.Security.Claims
+@using BadgeFed.Wallet.Core
+@using BadgeFed.Social
+@using BadgeFed.Wallet.Identity
+@using BadgeFed.Wallet.Models
+@using BadgeFed.Wallet.Services
+@using Microsoft.AspNetCore.Components.Authorization
+@rendermode InteractiveServer
+@layout BadgeFed.Components.Layouts.MainLayout
+@inject WalletDbService WalletDb
+@inject SocialIdentity SocialIdentity
+@inject WalletLinkService LinkService
+@inject WalletBadgeSyncService BadgeSync
+@inject NavigationManager Nav
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IJSRuntime JS
+@inject FeatureFlags Features
+
+<PageTitle>Badge Wallet</PageTitle>
+
+<div class="wallet-page">
+    @if (!_isAuthenticated)
+    {
+        <div class="wallet-card wallet-login">
+            <h1 class="wallet-login-title">Login or Sign Up</h1>
+            <p class="wallet-sub">Sign in with an account you already have. We never see or store your username or password.</p>
+
+            <div class="wallet-providers">
+                @foreach (var provider in _loginProviders)
+                {
+                    <button class="wallet-provider wallet-provider-@provider.Key" @onclick="() => SignInWithProvider(provider.Key)">
+                        <span class="wallet-provider-icon">@((MarkupString)WalletLinkIcons.Svg(provider.Key))</span>
+                        <span class="wallet-provider-label">Continue with @provider.DisplayName</span>
+                    </button>
+                }
+
+                @if (!_showMastodonInput)
+                {
+                    <button class="wallet-provider wallet-provider-mastodon" @onclick="() => _showMastodonInput = true">
+                        <span class="wallet-provider-icon">@((MarkupString)WalletLinkIcons.Svg("mastodon"))</span>
+                        <span class="wallet-provider-label">Continue with Mastodon</span>
+                    </button>
+                }
+                else
+                {
+                    <div class="wallet-server-picker">
+                        <label class="wallet-label" for="wallet-server">Your Mastodon server</label>
+                        <input id="wallet-server" class="wallet-input" placeholder="mastodon.social"
+                               @bind="_loginServer" @bind:event="oninput" @onkeydown="OnServerKeyDown" />
+                        <div class="wallet-server-actions">
+                            <button class="wallet-btn" @onclick="SignIn" disabled="@string.IsNullOrWhiteSpace(_loginServer)">
+                                Continue with @(string.IsNullOrWhiteSpace(_loginServer) ? "Mastodon" : _loginServer)
+                            </button>
+                            <button class="wallet-btn-ghost" @onclick="() => { _showMastodonInput = false; _loginServer = string.Empty; }">Cancel</button>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <div class="wallet-login-divider"></div>
+
+            <p class="wallet-hint">Are you an issuer? <a href="/admin">Go to the admin area</a>.</p>
+        </div>
+    }
+    else if (_user == null)
+    {
+        <div class="wallet-card"><p>Loading your wallet…</p></div>
+    }
+    else
+    {
+        <div class="wallet-card wallet-dashboard">
+            <div class="wallet-topbar">
+                <div class="wallet-profile">
+                    <label class="wallet-avatar" title="Change photo">
+                        @if (!string.IsNullOrWhiteSpace(_avatarUrl))
+                        {
+                            <img src="@_avatarUrl" alt="Your avatar" />
+                        }
+                        else
+                        {
+                            <span class="wallet-avatar-initials">@Initials(_displayName ?? _user.Slug)</span>
+                        }
+                        <span class="wallet-avatar-overlay">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                            <span>Change</span>
+                        </span>
+                        <InputFile OnChange="HandleAvatarSelected" accept="image/*" />
+                    </label>
+                    <div class="wallet-profile-fields">
+                        <input class="wallet-name-input" @bind="_displayName" @bind:event="oninput"
+                               @onchange="SaveProfile" aria-label="Display name" placeholder="Your name" />
+                        <textarea class="wallet-bio-input" @bind="_bio" @bind:event="oninput"
+                                  @onchange="SaveProfile" rows="2" aria-label="Bio"
+                                  placeholder="Add a short bio to your public profile…"></textarea>
+                        @if (_avatarError != null)
+                        {
+                            <p class="wallet-error">@_avatarError</p>
+                        }
+                    </div>
+                </div>
+                <div class="wallet-header-actions">
+                    <a class="wallet-view-link" href="/@@@_user.Slug" target="_blank">View public profile ↗</a>
+                    @if (_saved)
+                    {
+                        <span class="wallet-saved">Saved ✓</span>
+                    }
+                    <a class="wallet-logout" href="/wallet/logout" data-enhance-nav="false">Log out</a>
+                </div>
+            </div>
+
+            @if (_showFederationNotice)
+            {
+                <aside class="wallet-federation-notice" aria-label="Public badge interactions">
+                    <strong>Public badge interactions</strong>
+                    <p>Replies and likes on public badges use your <a href="@_actorUrl">wallet identity</a>.
+                        Replies and attached photos may be copied to other Fediverse servers. Deleting a reply here cannot guarantee removal of those copies.</p>
+                </aside>
+            }
+
+            @* Account details & issuer URL are hidden for now.
+            <details class="wallet-details">
+                <summary>Account details &amp; issuer URL</summary>
+                <div class="wallet-details-body">
+                    <div class="wallet-detail-row">
+                        <span class="wallet-identity-label">Your handle</span>
+                        <div class="wallet-copy">
+                            <code>@_user.FediverseHandle</code>
+                            <button class="wallet-copy-btn" @onclick="@(() => Copy(_user!.FediverseHandle ?? string.Empty))" title="Copy handle" aria-label="Copy handle">Copy</button>
+                        </div>
+                    </div>
+                    <div class="wallet-detail-row">
+                        <span class="wallet-identity-label">Give this URL to badge issuers</span>
+                        <div class="wallet-copy">
+                            <code>@_actorUrl</code>
+                            <button class="wallet-copy-btn" @onclick="@(() => Copy(_actorUrl))" title="Copy URL" aria-label="Copy issuer URL">Copy</button>
+                        </div>
+                    </div>
+                    @if (_copied)
+                    {
+                        <span class="wallet-copied">Copied to clipboard ✓</span>
+                    }
+                </div>
+            </details>
+            *@
+
+                    <h2 class="wallet-section">Profile links</h2>
+                    <p class="wallet-links-note">Profiles badges can be issued to. Verify ownership by signing in with a provider — verified links show a check.</p>
+
+                    @if (_links.Count > 0)
+                    {
+                        <div class="wallet-links">
+                            @foreach (var link in _links)
+                            {
+                                <div class="wallet-link">
+                                    <span class="wallet-link-icon">@((MarkupString)WalletLinkIcons.Svg(link.Provider ?? WalletLinkService.DetectProvider(link.Url)))</span>
+                                    <a class="wallet-link-url" href="@link.Url" target="_blank" rel="noopener">@DisplayUrl(link.Url)</a>
+                                    @if (link.Verified)
+                                    {
+                                        <span class="wallet-link-badge is-verified" title="Ownership verified">✓ Verified</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="wallet-link-badge is-unverified" title="Not verified">Unverified</span>
+                                    }
+                                    <button class="wallet-link-remove" @onclick="() => RemoveLink(link)" title="Remove link">✕</button>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    <div class="wallet-add-link">
+                        <input class="wallet-input" placeholder="https://instagram.com/yourhandle" @bind="_newLinkUrl" @onkeydown="OnNewLinkKeyDown" />
+                        <button class="wallet-btn" @onclick="AddCustomLink" disabled="@string.IsNullOrWhiteSpace(_newLinkUrl)">Add link</button>
+                    </div>
+
+                    @if (_verifiableProviders.Count > 0)
+                    {
+                        <div class="wallet-verify-row">
+                            <span class="wallet-verify-label">Verify with:</span>
+                            @foreach (var p in _verifiableProviders)
+                            {
+                                @if (string.Equals(p.Key, "mastodon", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    @if (!_showMastodonVerify)
+                                    {
+                                        <button type="button" class="wallet-verify-btn" @onclick="() => _showMastodonVerify = true">
+                                            <span class="wallet-link-icon">@((MarkupString)WalletLinkIcons.Svg(p.Key))</span>
+                                            <span>@p.DisplayName</span>
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <div class="wallet-verify-mastodon">
+                                            <input class="wallet-input" placeholder="mastodon.social"
+                                                   @bind="_verifyServer" @bind:event="oninput" @onkeydown="OnVerifyServerKeyDown" />
+                                            <button class="wallet-btn" @onclick="StartMastodonVerify" disabled="@string.IsNullOrWhiteSpace(_verifyServer)">Verify</button>
+                                            <button class="wallet-btn-ghost" @onclick="() => { _showMastodonVerify = false; _verifyServer = string.Empty; }">Cancel</button>
+                                        </div>
+                                    }
+                                }
+                                else
+                                {
+                                    <a class="wallet-verify-btn" href="/wallet/links/verify/@p.Key">
+                                        <span class="wallet-link-icon">@((MarkupString)WalletLinkIcons.Svg(p.Key))</span>
+                                        <span>@p.DisplayName</span>
+                                    </a>
+                                }
+                            }
+                        </div>
+                    }
+
+                    @if (Features.WalletImports)
+                    {
+                        <WalletImports UserId="_user.Id" />
+                    }
+
+                    <div class="wallet-section-row">
+                        <h2 class="wallet-section">Badges (@_badges.Count)</h2>
+                        <button class="wallet-btn wallet-sync-btn" @onclick="SyncBadges" disabled="@(_syncingBadges || !Features.WalletSync)"
+                                title="Searches issuers for badges linked to your wallet URL, Mastodon profiles and verified links">
+                            @(_syncingBadges ? "Syncing…" : "Sync badges")
+                        </button>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(_syncStatus))
+                    {
+                        <p class="wallet-sync-status">@_syncStatus</p>
+                    }
+
+                    @if (_badges.Count == 0)
+                    {
+                        <p class="wallet-empty">You haven't received any badges yet. Share your handle with issuers to start collecting.</p>
+                    }
+                    else
+                    {
+                        var pendingBadges = _badges.Where(b => b.GetWalletStatus() == "pending").ToList();
+                        var acceptedBadges = _badges.Where(b => b.GetWalletStatus() == "accepted").ToList();
+                        var processedBadges = _badges.Where(b => b.GetWalletStatus() == "processed").ToList();
+                        var externalBadges = _badges.Where(b => b.GetWalletStatus() == "external").ToList();
+
+                        @if (pendingBadges.Count > 0)
+                        {
+                            <h3 class="wallet-badge-group-title">Pending acceptance (@pendingBadges.Count)</h3>
+                            <p class="wallet-badge-group-note">Finish claiming these badges first using their accept links.</p>
+                            <div class="wallet-badges">
+                                @foreach (var badge in pendingBadges)
+                                {
+                                    var grantUrl = badge.GetGrantPageUrl();
+                                    <div class="wallet-badge @(badge.Hidden ? "is-hidden" : "")">
+                                        @if (!string.IsNullOrWhiteSpace(grantUrl))
+                                        {
+                                            <a class="wallet-badge-link" href="@grantUrl" target="_blank" rel="noopener" title="View badge grant">
+                                                @if (!string.IsNullOrWhiteSpace(badge.Image))
+                                                {
+                                                    <img src="@badge.Image" alt="" />
+                                                }
+                                                else
+                                                {
+                                                    <div class="wallet-badge-placeholder">🏅</div>
+                                                }
+                                                <div class="wallet-badge-title">@badge.Title</div>
+                                            </a>
+                                        }
+                                        else
+                                        {
+                                            @if (!string.IsNullOrWhiteSpace(badge.Image))
+                                            {
+                                                <img src="@badge.Image" alt="" />
+                                            }
+                                            else
+                                            {
+                                                <div class="wallet-badge-placeholder">🏅</div>
+                                            }
+                                            <div class="wallet-badge-title">@badge.Title</div>
+                                        }
+                                        <div class="wallet-badge-meta">
+                                            <span class="wallet-badge-chip is-internal">Internal</span>
+                                            <span class="wallet-badge-chip is-pending">Needs acceptance</span>
+                                        </div>
+                                        @if (!string.IsNullOrWhiteSpace(badge.IssuerName))
+                                        {
+                                            <div class="wallet-badge-issuer">@badge.IssuerName</div>
+                                        }
+                                        <a class="wallet-badge-accept" href="@badge.AcceptUrl" target="_blank" rel="noopener">Accept badge ↗</a>
+                                        @LinkedInAction(badge)
+                                        <button class="wallet-badge-toggle" @onclick="() => ToggleHidden(badge)">
+                                            @(badge.Hidden ? "Show" : "Hide")
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                        }
+
+                        @if (acceptedBadges.Count > 0)
+                        {
+                            <h3 class="wallet-badge-group-title">Accepted (not processed) (@acceptedBadges.Count)</h3>
+                            <div class="wallet-badges">
+                                @foreach (var badge in acceptedBadges)
+                                {
+                                    var grantUrl = badge.GetGrantPageUrl();
+                                    <div class="wallet-badge @(badge.Hidden ? "is-hidden" : "")">
+                                        @if (!string.IsNullOrWhiteSpace(grantUrl))
+                                        {
+                                            <a class="wallet-badge-link" href="@grantUrl" target="_blank" rel="noopener" title="View badge grant">
+                                                @if (!string.IsNullOrWhiteSpace(badge.Image))
+                                                {
+                                                    <img src="@badge.Image" alt="" />
+                                                }
+                                                else
+                                                {
+                                                    <div class="wallet-badge-placeholder">🏅</div>
+                                                }
+                                                <div class="wallet-badge-title">@badge.Title</div>
+                                            </a>
+                                        }
+                                        else
+                                        {
+                                            @if (!string.IsNullOrWhiteSpace(badge.Image))
+                                            {
+                                                <img src="@badge.Image" alt="" />
+                                            }
+                                            else
+                                            {
+                                                <div class="wallet-badge-placeholder">🏅</div>
+                                            }
+                                            <div class="wallet-badge-title">@badge.Title</div>
+                                        }
+                                        <div class="wallet-badge-meta">
+                                            <span class="wallet-badge-chip @(badge.IsInternalTo(CurrentDomain) ? "is-internal" : "is-external")">@(badge.IsInternalTo(CurrentDomain) ? "Internal" : "External")</span>
+                                            <span class="wallet-badge-chip is-accepted">Accepted</span>
+                                        </div>
+                                        @if (!string.IsNullOrWhiteSpace(badge.IssuerName))
+                                        {
+                                            <div class="wallet-badge-issuer">@badge.IssuerName</div>
+                                        }
+                                        @LinkedInAction(badge)
+                                        <button class="wallet-badge-toggle" @onclick="() => ToggleHidden(badge)">
+                                            @(badge.Hidden ? "Show" : "Hide")
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                        }
+
+                        @if (processedBadges.Count > 0)
+                        {
+                            <h3 class="wallet-badge-group-title">Processed (@processedBadges.Count)</h3>
+                            <div class="wallet-badges">
+                                @foreach (var badge in processedBadges)
+                                {
+                                    var grantUrl = badge.GetGrantPageUrl();
+                                    <div class="wallet-badge @(badge.Hidden ? "is-hidden" : "")">
+                                        @if (!string.IsNullOrWhiteSpace(grantUrl))
+                                        {
+                                            <a class="wallet-badge-link" href="@grantUrl" target="_blank" rel="noopener" title="View badge grant">
+                                                @if (!string.IsNullOrWhiteSpace(badge.Image))
+                                                {
+                                                    <img src="@badge.Image" alt="" />
+                                                }
+                                                else
+                                                {
+                                                    <div class="wallet-badge-placeholder">🏅</div>
+                                                }
+                                                <div class="wallet-badge-title">@badge.Title</div>
+                                            </a>
+                                        }
+                                        else
+                                        {
+                                            @if (!string.IsNullOrWhiteSpace(badge.Image))
+                                            {
+                                                <img src="@badge.Image" alt="" />
+                                            }
+                                            else
+                                            {
+                                                <div class="wallet-badge-placeholder">🏅</div>
+                                            }
+                                            <div class="wallet-badge-title">@badge.Title</div>
+                                        }
+                                        <div class="wallet-badge-meta">
+                                            <span class="wallet-badge-chip @(badge.IsInternalTo(CurrentDomain) ? "is-internal" : "is-external")">@(badge.IsInternalTo(CurrentDomain) ? "Internal" : "External")</span>
+                                            <span class="wallet-badge-chip is-processed">Processed</span>
+                                        </div>
+                                        @if (!string.IsNullOrWhiteSpace(badge.IssuerName))
+                                        {
+                                            <div class="wallet-badge-issuer">@badge.IssuerName</div>
+                                        }
+                                        @LinkedInAction(badge)
+                                        <button class="wallet-badge-toggle" @onclick="() => ToggleHidden(badge)">
+                                            @(badge.Hidden ? "Show" : "Hide")
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                        }
+
+                        @if (externalBadges.Count > 0)
+                        {
+                            <h3 class="wallet-badge-group-title">External badges (@externalBadges.Count)</h3>
+                            <div class="wallet-badges">
+                                @foreach (var badge in externalBadges)
+                                {
+                                    var grantUrl = badge.GetGrantPageUrl();
+                                    <div class="wallet-badge @(badge.Hidden ? "is-hidden" : "")">
+                                        @if (!string.IsNullOrWhiteSpace(grantUrl))
+                                        {
+                                            <a class="wallet-badge-link" href="@grantUrl" target="_blank" rel="noopener" title="View badge grant">
+                                                @if (!string.IsNullOrWhiteSpace(badge.Image))
+                                                {
+                                                    <img src="@badge.Image" alt="" />
+                                                }
+                                                else
+                                                {
+                                                    <div class="wallet-badge-placeholder">🏅</div>
+                                                }
+                                                <div class="wallet-badge-title">@badge.Title</div>
+                                            </a>
+                                        }
+                                        else
+                                        {
+                                            @if (!string.IsNullOrWhiteSpace(badge.Image))
+                                            {
+                                                <img src="@badge.Image" alt="" />
+                                            }
+                                            else
+                                            {
+                                                <div class="wallet-badge-placeholder">🏅</div>
+                                            }
+                                            <div class="wallet-badge-title">@badge.Title</div>
+                                        }
+                                        <div class="wallet-badge-meta">
+                                            <span class="wallet-badge-chip is-external">External</span>
+                                            <span class="wallet-badge-chip is-accepted">Accepted</span>
+                                        </div>
+                                        @if (!string.IsNullOrWhiteSpace(badge.IssuerName))
+                                        {
+                                            <div class="wallet-badge-issuer">@badge.IssuerName</div>
+                                        }
+                                        @LinkedInAction(badge)
+                                        <button class="wallet-badge-toggle" @onclick="() => ToggleHidden(badge)">
+                                            @(badge.Hidden ? "Show" : "Hide")
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    }
+                </div>
+    }
+</div>
+
+@code {
+    private bool _isAuthenticated;
+    private string _loginServer = string.Empty;
+    private bool _showMastodonInput;
+    private IReadOnlyList<WalletLinkService.ProviderInfo> _loginProviders = Array.Empty<WalletLinkService.ProviderInfo>();
+
+    private WalletUser? _user;
+    private List<WalletBadge> _badges = new();
+    private List<WalletLink> _links = new();
+    private IReadOnlyList<WalletLinkService.ProviderInfo> _verifiableProviders = Array.Empty<WalletLinkService.ProviderInfo>();
+    private bool _linkedInConfigured;
+    private string _newLinkUrl = string.Empty;
+
+    /// <summary>True when the wallet user already has a LinkedIn profile link on file.</summary>
+    private bool HasLinkedInLink => _links.Any(l =>
+        string.Equals(l.Provider, "linkedin", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(WalletLinkService.DetectProvider(l.Url), "linkedin", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Per-badge "Add to LinkedIn profile" action. When the user hasn't connected LinkedIn yet
+    /// (and LinkedIn OAuth is configured on this instance) the button first sends them through
+    /// the LinkedIn verify/OAuth flow; otherwise it opens LinkedIn's "add to profile" page.
+    /// </summary>
+    private RenderFragment<WalletBadge> LinkedInAction => badge =>
+        @<text>
+            @if (!HasLinkedInLink && _linkedInConfigured)
+            {
+                <a class="wallet-badge-linkedin" href="/wallet/links/verify/linkedin"
+                   title="Connect LinkedIn, then add this badge to your profile">
+                    <span class="wallet-badge-linkedin-icon">@((MarkupString)WalletLinkIcons.Svg("linkedin"))</span>
+                    Add to LinkedIn
+                </a>
+            }
+            else
+            {
+                <a class="wallet-badge-linkedin" href="@badge.GetLinkedInAddToProfileUrl()" target="_blank" rel="noopener"
+                   title="Add this badge to your LinkedIn profile">
+                    <span class="wallet-badge-linkedin-icon">@((MarkupString)WalletLinkIcons.Svg("linkedin"))</span>
+                    Add to LinkedIn
+                </a>
+            }
+        </text>;
+    private string _actorUrl = string.Empty;
+    private bool _showMastodonVerify;
+    private string _verifyServer = string.Empty;
+
+    private string? _displayName;
+    private string? _bio;
+    private string? _avatarUrl;
+    private string? _avatarError;
+    private bool _saved;
+    private bool _copied;
+    private bool _syncingBadges;
+    private bool _showFederationNotice;
+    private string? _syncStatus;
+    private string _returnUrl = "/wallet";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _loginProviders = LinkService.GetLoginProviders();
+
+        var currentUri = Nav.ToAbsoluteUri(Nav.Uri);
+        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(currentUri.Query);
+        if (query.TryGetValue("returnUrl", out var returnUrlValues))
+        {
+            var candidate = returnUrlValues.ToString();
+            if (candidate.StartsWith('/') && !candidate.StartsWith("//"))
+            {
+                _returnUrl = candidate;
+            }
+        }
+
+        var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var principal = state.User;
+        if (principal.Identity?.IsAuthenticated != true)
+        {
+            return;
+        }
+
+        _isAuthenticated = true;
+        _showFederationNotice = SocialIdentity.CanPublish(principal);
+
+        var username = principal.FindFirst(ClaimTypes.Name)?.Value
+            ?? principal.FindFirst("urn:mastodon:username")?.Value;
+        var hostname = principal.FindFirst("urn:mastodon:hostname")?.Value;
+
+        if (string.IsNullOrEmpty(username) || string.IsNullOrEmpty(hostname))
+        {
+            return;
+        }
+
+        var baseUri = new Uri(Nav.BaseUri);
+        var domain = baseUri.Host;
+
+        // GitHub/LinkedIn/Google logins provide a friendly slug seed, display name and avatar;
+        // Mastodon logins fall back to the username for all three.
+        var slugSeed = principal.FindFirst(WalletLoginExtensions.SlugSeedClaim)?.Value ?? username;
+        var loginDisplayName = principal.FindFirst(WalletLoginExtensions.DisplayNameClaim)?.Value ?? username;
+        var loginAvatar = principal.FindFirst(WalletLoginExtensions.AvatarClaim)?.Value;
+
+        _user = WalletDb.GetOrCreateFromExternalLogin(domain, username, hostname, slugSeed, loginDisplayName, loginAvatar);
+        _actorUrl = $"{baseUri.Scheme}://{baseUri.Authority}/@{_user.Slug}";
+        _displayName = _user.DisplayName;
+        _bio = _user.Bio;
+        _avatarUrl = _user.AvatarUrl;
+        _badges = WalletDb.GetBadges(_user.Id, includeHidden: true);
+
+        // Auto-verify the identity the user signed in with.
+        var login = LinkService.CaptureLoginLink(principal);
+        Console.WriteLine($"[Wallet] dashboard user={_user.Slug} host={hostname} loginProvider={principal.FindFirst(WalletLoginExtensions.LoginProviderClaim)?.Value ?? "<none>"} loginUrl={principal.FindFirst(WalletLoginExtensions.LoginUrlClaim)?.Value ?? "<none>"} captured={(login == null ? "<null>" : $"{login.Value.Provider}:{login.Value.Url}")}");
+        if (login != null)
+        {
+            WalletDb.AddLink(_user.Id, login.Value.Url, login.Value.Provider, verified: true);
+            Console.WriteLine($"[Wallet] added verified link {login.Value.Provider} -> {login.Value.Url}");
+        }
+        _links = WalletDb.GetLinks(_user.Id);
+
+        _verifiableProviders = LinkService.GetVerifiableProviders();
+        _linkedInConfigured = LinkService.IsProviderConfigured("linkedin");
+
+    }
+
+    private void OnServerKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !string.IsNullOrWhiteSpace(_loginServer))
+        {
+            SignIn();
+        }
+    }
+
+    private async Task HandleAvatarSelected(InputFileChangeEventArgs e)
+    {
+        _avatarError = null;
+        var file = e.File;
+        const long maxAllowedSize = 5 * 1024 * 1024;
+
+        if (file.Size > maxAllowedSize)
+        {
+            _avatarError = "Image exceeds the 5 MB limit.";
+            return;
+        }
+
+        try
+        {
+            const string format = "image/jpeg";
+            var resized = await file.RequestImageFileAsync(format, 300, 300);
+            using var stream = resized.OpenReadStream(maxAllowedSize);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            _avatarUrl = $"data:{format};base64,{Convert.ToBase64String(ms.ToArray())}";
+            await SaveProfile();
+        }
+        catch
+        {
+            _avatarError = "Failed to process image. Please try a different file.";
+        }
+    }
+
+    private void SignIn()
+    {
+        var server = _loginServer.Trim().Replace("https://", "").Replace("http://", "").Trim('/');
+        Nav.NavigateTo($"/admin/login/oauth/{Uri.EscapeDataString(server)}?returnUrl={Uri.EscapeDataString(_returnUrl)}", forceLoad: true);
+    }
+
+    private void SignInWithProvider(string provider)
+    {
+        Nav.NavigateTo($"/wallet/login/{Uri.EscapeDataString(provider)}?returnUrl={Uri.EscapeDataString(_returnUrl)}", forceLoad: true);
+    }
+
+    private void OnVerifyServerKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !string.IsNullOrWhiteSpace(_verifyServer))
+        {
+            StartMastodonVerify();
+        }
+    }
+
+    private void StartMastodonVerify()
+    {
+        var server = _verifyServer.Trim().Replace("https://", "").Replace("http://", "").Trim('/');
+        if (string.IsNullOrWhiteSpace(server))
+        {
+            return;
+        }
+
+        Nav.NavigateTo($"/wallet/links/verify/mastodon?server={Uri.EscapeDataString(server)}", forceLoad: true);
+    }
+
+    private async Task SaveProfile()
+    {
+        if (_user == null)
+        {
+            return;
+        }
+
+        WalletDb.UpdateProfile(_user.Id, _displayName, _bio, _avatarUrl);
+        _user.DisplayName = _displayName;
+        _user.Bio = _bio;
+        _user.AvatarUrl = _avatarUrl;
+        _saved = true;
+        StateHasChanged();
+        await Task.Delay(1800);
+        _saved = false;
+        StateHasChanged();
+    }
+
+    private async Task Copy(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return;
+        }
+
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
+        }
+        catch
+        {
+            // Clipboard may be unavailable (e.g. insecure context); fail silently.
+        }
+
+        _copied = true;
+        StateHasChanged();
+        await Task.Delay(1800);
+        _copied = false;
+        StateHasChanged();
+    }
+
+    private static string Initials(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return "?";
+        }
+
+        var parts = name.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 1)
+        {
+            return parts[0][..1].ToUpperInvariant();
+        }
+
+        return $"{parts[0][0]}{parts[^1][0]}".ToUpperInvariant();
+    }
+
+    private void ToggleHidden(WalletBadge badge)
+    {
+        if (_user == null)
+        {
+            return;
+        }
+
+        WalletDb.SetBadgeHidden(_user.Id, badge.Id, !badge.Hidden);
+        badge.Hidden = !badge.Hidden;
+    }
+
+    private void OnNewLinkKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !string.IsNullOrWhiteSpace(_newLinkUrl))
+        {
+            AddCustomLink();
+        }
+    }
+
+    private void AddCustomLink()
+    {
+        if (_user == null || string.IsNullOrWhiteSpace(_newLinkUrl))
+        {
+            return;
+        }
+
+        var url = _newLinkUrl.Trim();
+        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+            !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            url = "https://" + url;
+        }
+
+        WalletDb.AddLink(_user.Id, url, WalletLinkService.DetectProvider(url), verified: false);
+        _links = WalletDb.GetLinks(_user.Id);
+        _newLinkUrl = string.Empty;
+    }
+
+    private void RemoveLink(WalletLink link)
+    {
+        if (_user == null)
+        {
+            return;
+        }
+
+        WalletDb.DeleteLink(_user.Id, link.Id);
+        _links = WalletDb.GetLinks(_user.Id);
+    }
+
+    private Task SyncBadges()
+    {
+        if (!Features.WalletSync) return Task.CompletedTask;
+        if (_user == null || _syncingBadges)
+        {
+            return Task.CompletedTask;
+        }
+
+        try
+        {
+            _syncingBadges = true;
+            _syncStatus = null;
+
+            var latestLinks = WalletDb.GetLinks(_user.Id);
+            var result = BadgeSync.SyncForUser(_user, latestLinks, _actorUrl);
+            _badges = WalletDb.GetBadges(_user.Id, includeHidden: true);
+
+            _syncStatus = result.MatchedRecords == 0
+                ? $"No matching badges found. Checked {result.CandidateUriCount} profile URL(s)."
+                : $"Synced {result.ImportedRecords} badge record(s) from the database.";
+        }
+        catch
+        {
+            _syncStatus = "Badge sync failed. Please try again.";
+        }
+        finally
+        {
+            _syncingBadges = false;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static string DisplayUrl(string url) =>
+        url.Replace("https://", string.Empty).Replace("http://", string.Empty).TrimEnd('/');
+
+    private string CurrentDomain => new Uri(Nav.BaseUri).Host;
+}
+
+<style>
+    .wallet-page { max-width: 980px; margin: 0 auto; padding: 2rem 1rem; }
+    .wallet-card { background: #fff; border-radius: 18px; box-shadow: 0 8px 30px rgba(0,0,0,.07); padding: 2rem; }
+    .wallet-login { text-align: left; max-width: 460px; margin: 3rem auto; padding: 2.5rem; border-radius: 24px; box-shadow: 0 24px 60px rgba(79,70,229,.14); }
+    .wallet-login-title { font-size: 2rem; font-weight: 800; color: #4f46e5; margin: 0 0 .75rem; letter-spacing: -.01em; }
+    .wallet-sub { color: #6b7280; font-size: 1.02rem; line-height: 1.5; margin-bottom: 1.75rem; }
+    .wallet-providers { display: flex; flex-direction: column; gap: .7rem; text-align: left; }
+    .wallet-provider { display: flex; align-items: center; gap: .85rem; width: 100%; padding: .95rem 1.1rem; border: 1px solid #e2e2ee; border-radius: 14px; background: #fff; font-size: 1rem; font-weight: 700; color: #1f2330; cursor: pointer; transition: transform .06s ease, box-shadow .18s ease, border-color .18s ease, filter .18s ease; }
+    .wallet-provider:hover { box-shadow: 0 8px 20px rgba(17,24,39,.12); transform: translateY(-1px); }
+    .wallet-provider:active { transform: translateY(0); }
+    .wallet-provider-icon { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; color: #333; flex-shrink: 0; }
+    .wallet-provider-label { flex: 1; }
+    .wallet-provider-github { background: #24292f; border-color: #24292f; color: #fff; }
+    .wallet-provider-github:hover { filter: brightness(1.12); box-shadow: 0 8px 20px rgba(36,41,47,.28); }
+    .wallet-provider-github .wallet-provider-icon { color: #fff; }
+    .wallet-provider-linkedin { background: #0a66c2; border-color: #0a66c2; color: #fff; }
+    .wallet-provider-linkedin:hover { filter: brightness(1.08); box-shadow: 0 8px 20px rgba(10,102,194,.32); }
+    .wallet-provider-linkedin .wallet-provider-icon { color: #fff; }
+    .wallet-provider-google { background: #fff; }
+    .wallet-provider-google:hover { border-color: #cfcfe0; }
+    .wallet-provider-mastodon { background: #fff; border-color: #dcd8f7; color: #322b57; }
+    .wallet-provider-mastodon:hover { border-color: #6364ff; box-shadow: 0 8px 20px rgba(99,100,255,.18); }
+    .wallet-provider-mastodon .wallet-provider-icon { color: #6364ff; }
+    .wallet-login-divider { height: 1px; background: #eceaf6; margin: 1.75rem 0 1.25rem; }
+    .wallet-server-picker { border: 1px solid #e2e2ee; border-radius: 14px; padding: .9rem 1rem; }
+    .wallet-server-actions { display: flex; gap: .5rem; align-items: center; margin-top: .5rem; }
+    .wallet-server-actions .wallet-btn { margin: 0; }
+    .wallet-btn-ghost { background: none; border: 1px solid #d5d5e0; color: #666; padding: .75rem 1.1rem; border-radius: 10px; font-size: 1rem; font-weight: 600; cursor: pointer; }
+    .wallet-btn-ghost:hover { border-color: #b9b9c8; }    .wallet-label { display: block; text-align: left; font-weight: 600; font-size: .85rem; margin: .75rem 0 .35rem; color: #444; }
+    .wallet-input { width: 100%; padding: .7rem .9rem; border: 1px solid #d5d5e0; border-radius: 10px; font-size: 1rem; }
+    .wallet-btn { margin-top: 1rem; background: linear-gradient(135deg,#6366f1,#a855f7); color: #fff; border: none; padding: .75rem 1.4rem; border-radius: 10px; font-size: 1rem; font-weight: 600; cursor: pointer; }
+    .wallet-btn:disabled { opacity: .5; cursor: not-allowed; }
+    .wallet-hint, .wallet-saved { font-size: .85rem; color: #888; margin-top: 1rem; }
+    .wallet-saved { color: #16a34a; margin-left: .75rem; font-weight: 600; }
+
+    .wallet-header-actions { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; justify-content: flex-end; }
+    .wallet-view-link { color: #6366f1; font-weight: 600; font-size: .9rem; text-decoration: none; white-space: nowrap; }
+    .wallet-view-link:hover { text-decoration: underline; }
+    .wallet-logout { color: #dc2626; font-weight: 600; font-size: .9rem; text-decoration: none; white-space: nowrap; }
+    .wallet-logout:hover { text-decoration: underline; }
+
+    /* Profile header */
+    .wallet-topbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 1.5rem; flex-wrap: wrap; }
+    .wallet-profile { display: flex; align-items: center; gap: 1.25rem; flex: 1 1 320px; min-width: 0; }
+    .wallet-avatar { position: relative; width: 96px; height: 96px; border-radius: 50%; overflow: hidden; flex-shrink: 0; cursor: pointer; background: linear-gradient(135deg,#6366f1,#a855f7); display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 18px rgba(99,102,241,.28); }
+    .wallet-avatar img { width: 100%; height: 100%; object-fit: cover; }
+    .wallet-avatar-initials { color: #fff; font-size: 2rem; font-weight: 800; letter-spacing: .02em; }
+    .wallet-avatar input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+    .wallet-avatar-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1rem; color: #fff; font-size: .68rem; font-weight: 700; background: rgba(17,24,39,.55); opacity: 0; transition: opacity .18s ease; pointer-events: none; }
+    .wallet-avatar:hover .wallet-avatar-overlay, .wallet-avatar:focus-within .wallet-avatar-overlay { opacity: 1; }
+    .wallet-profile-fields { flex: 1 1 auto; min-width: 0; }
+    .wallet-name-input { width: 100%; font-size: 1.75rem; font-weight: 800; color: #1f2330; letter-spacing: -.01em; border: none; background: transparent; padding: .1rem .3rem; margin: 0 0 .15rem -.3rem; border-radius: 8px; font-family: inherit; }
+    .wallet-name-input:hover { background: #f6f6fb; }
+    .wallet-name-input:focus { outline: none; background: #f2f1fc; box-shadow: inset 0 0 0 2px #c7d2fe; }
+    .wallet-bio-input { width: 100%; font-size: .95rem; color: #6b7280; line-height: 1.45; border: none; background: transparent; padding: .25rem .3rem; margin-left: -.3rem; border-radius: 8px; resize: vertical; font-family: inherit; }
+    .wallet-bio-input:hover { background: #f6f6fb; }
+    .wallet-bio-input:focus { outline: none; background: #f2f1fc; box-shadow: inset 0 0 0 2px #c7d2fe; color: #1f2330; }
+
+    /* Account details */
+    .wallet-details { margin: 1.5rem 0; border: 1px solid #ecebf5; border-radius: 14px; background: #fbfbfe; }
+    .wallet-details > summary { cursor: pointer; font-weight: 600; color: #4f46e5; font-size: .9rem; padding: .85rem 1.1rem; list-style: none; }
+    .wallet-details > summary::-webkit-details-marker { display: none; }
+    .wallet-details > summary::before { content: "\25B8"; display: inline-block; margin-right: .5rem; transition: transform .15s ease; }
+    .wallet-details[open] > summary::before { transform: rotate(90deg); }
+    .wallet-details-body { padding: 0 1.1rem 1.1rem; display: grid; gap: 1rem; }
+    .wallet-detail-row { display: grid; gap: .3rem; }
+    .wallet-copy { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+    .wallet-copy code { flex: 1 1 auto; background: #f3f3fa; padding: .45rem .65rem; border-radius: 8px; font-size: .88rem; word-break: break-all; }
+    .wallet-copy-btn { flex-shrink: 0; background: #eef2ff; border: 1px solid #dbe1ff; color: #4f46e5; font-weight: 600; font-size: .78rem; padding: .4rem .8rem; border-radius: 8px; cursor: pointer; }
+    .wallet-copy-btn:hover { background: #e0e7ff; }
+    .wallet-copied { font-size: .8rem; color: #16a34a; font-weight: 600; }
+    .wallet-identity-label { display: block; font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: #9a9aae; }
+    .wallet-error { color: #dc2626; font-size: .8rem; margin: .35rem 0 0; }
+    .wallet-section { margin-top: 2rem; font-size: 1.1rem; }
+    .wallet-section-row { margin-top: 2rem; display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+    .wallet-section-row .wallet-section { margin: 0; }
+    .wallet-sync-btn { margin: 0; font-size: .9rem; padding: .55rem 1rem; }
+    .wallet-sync-help { margin: .45rem 0 0; color: #6b7280; font-size: .82rem; }
+    .wallet-sync-help code { background: #f3f3fa; border-radius: 6px; padding: .08rem .3rem; }
+    .wallet-sync-status { margin: .45rem 0 0; color: #4b5563; font-size: .85rem; }
+    .wallet-links-note { color: #888; font-size: .85rem; margin: .25rem 0 1rem; }
+    .wallet-federation-notice { background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:.75rem 1rem; margin:1rem 0; color:#334155; font-size:.875rem; }
+    .wallet-federation-notice p { margin:.25rem 0 0; }
+    .wallet-links { display: flex; flex-direction: column; gap: .5rem; margin-bottom: 1rem; }
+    .wallet-link { display: flex; align-items: center; gap: .6rem; padding: .5rem .75rem; border: 1px solid #eee; border-radius: 10px; }
+    .wallet-link-icon { color: #555; display: inline-flex; }
+    .wallet-link-url { flex: 1; color: #333; text-decoration: none; font-size: .9rem; word-break: break-all; }
+    .wallet-link-url:hover { color: #6366f1; }
+    .wallet-link-badge { font-size: .7rem; font-weight: 700; padding: .15rem .5rem; border-radius: 999px; white-space: nowrap; }
+    .wallet-link-badge.is-verified { background: #dcfce7; color: #16a34a; }
+    .wallet-link-badge.is-unverified { background: #f1f1f5; color: #999; }
+    .wallet-link-remove { background: none; border: none; color: #bbb; cursor: pointer; font-size: 1rem; line-height: 1; }
+    .wallet-link-remove:hover { color: #dc2626; }
+    .wallet-add-link { display: flex; gap: .5rem; align-items: stretch; }
+    .wallet-add-link .wallet-input { margin: 0; }
+    .wallet-add-link .wallet-btn { margin: 0; white-space: nowrap; }
+    .wallet-verify-row { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+    .wallet-verify-label { font-size: .8rem; color: #888; }
+    .wallet-verify-btn { display: inline-flex; align-items: center; gap: .4rem; padding: .4rem .8rem; border: 1px solid #d5d5e0; border-radius: 999px; text-decoration: none; color: #444; font-size: .85rem; font-weight: 600; }
+    .wallet-verify-btn:hover { border-color: #6366f1; color: #6366f1; }
+    .wallet-empty { color: #999; }
+    .wallet-badge-group-title { margin: 1.2rem 0 .3rem; font-size: .95rem; color: #374151; }
+    .wallet-badge-group-note { margin: 0 0 .75rem; color: #6b7280; font-size: .82rem; }
+    .wallet-badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 1.25rem; margin-top: 1rem; }
+    .wallet-badge { text-align: center; display: flex; flex-direction: column; align-items: center; gap: .35rem; padding: 1rem; border: 1px solid #eee; border-radius: 12px; }
+    .wallet-badge.is-hidden { opacity: .5; }
+    .wallet-badge-link { display: flex; flex-direction: column; align-items: center; gap: .35rem; text-decoration: none; color: inherit; }
+    .wallet-badge-link:hover .wallet-badge-title { color: #a855f7; text-decoration: underline; }
+    .wallet-badge img { width: 90px; height: 90px; object-fit: contain; }
+    .wallet-badge-placeholder { width: 90px; height: 90px; display: flex; align-items: center; justify-content: center; font-size: 2.5rem; background: #eef; border-radius: 10px; }
+    .wallet-badge-title { font-weight: 600; font-size: .9rem; }
+    .wallet-badge-meta { display: flex; gap: .3rem; flex-wrap: wrap; justify-content: center; }
+    .wallet-badge-chip { font-size: .66rem; font-weight: 700; border-radius: 999px; padding: .14rem .48rem; text-transform: uppercase; letter-spacing: .02em; }
+    .wallet-badge-chip.is-internal { background: #dbeafe; color: #1d4ed8; }
+    .wallet-badge-chip.is-external { background: #dcfce7; color: #15803d; }
+    .wallet-badge-chip.is-pending { background: #fef3c7; color: #b45309; }
+    .wallet-badge-chip.is-accepted { background: #e0e7ff; color: #4338ca; }
+    .wallet-badge-chip.is-processed { background: #dcfce7; color: #166534; }
+    .wallet-badge-issuer { font-size: .75rem; color: #999; }
+    .wallet-badge-accept { font-size: .8rem; color: #a855f7; font-weight: 600; text-decoration: none; }
+    .wallet-badge-linkedin { display: inline-flex; align-items: center; gap: .35rem; margin-top: .35rem; padding: .28rem .6rem; border: 1px solid #0a66c2; border-radius: 8px; font-size: .75rem; font-weight: 600; color: #0a66c2; text-decoration: none; transition: background .15s, color .15s; }
+    .wallet-badge-linkedin:hover { background: #0a66c2; color: #fff; }
+    .wallet-badge-linkedin-icon { display: inline-flex; width: 14px; height: 14px; }
+    .wallet-badge-linkedin-icon svg { width: 14px; height: 14px; }
+    .wallet-badge-toggle { margin-top: .35rem; background: none; border: 1px solid #ddd; border-radius: 8px; padding: .25rem .6rem; font-size: .75rem; cursor: pointer; color: #666; }
+</style>

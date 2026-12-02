@@ -17,6 +17,7 @@ namespace BadgeFed.Services
         {
             (_endpoint, _accessKey) = ParseConnectionString(connectionString);
             _httpClient = new HttpClient();
+            HttpClientUserAgent.EnsurePresent(_httpClient);
         }
 
         public async Task SendAsync(string toEmail, string subject, string body, string senderEmail, string senderName, bool isHtml = true)

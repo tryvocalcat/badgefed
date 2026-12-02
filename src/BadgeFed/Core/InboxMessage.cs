@@ -15,7 +15,10 @@ namespace ActivityPubDotNet.Core
         public ActivityPubObject? Instrument { get; set; }
 
         public bool IsFollow() => Type == "Follow";
-        public bool IsUndoFollow() => Type == "Undo";
+        public bool IsUndoFollow() => Type == "Undo"
+            && Object is System.Text.Json.JsonElement { ValueKind: System.Text.Json.JsonValueKind.Object } obj
+            && obj.TryGetProperty("type", out var type) && type.ValueKind == System.Text.Json.JsonValueKind.String
+            && type.GetString() == "Follow";
         public bool IsCreateActivity() => Type == "Create";
         public bool IsDelete() => Type == "Delete";
         public bool IsQuoteRequest() => Type == "QuoteRequest";

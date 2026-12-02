@@ -33,17 +33,17 @@ namespace BadgeFed.Controllers
                 domain = HttpContext.Request.Host.Host;
             }
 
-            _logger.LogInformation("[{RequestHost}] Fetching actor {ActorName} for domain {Domain}", Request.Host, actorName, domain);
+            _logger.LogDebug("[{RequestHost}] Fetching actor {ActorName} for domain {Domain}", Request.Host, actorName, domain);
             
             var accept = Request.Headers["Accept"].ToString();
 
             if (!BadgeFed.Core.ActivityPubHelper.IsActivityPubRequest(accept))
             {
-                _logger.LogInformation("[{RequestHost}] Non-ActivityPub request for actor {ActorName}@{Domain}, redirecting to view", Request.Host, actorName, domain);
+                _logger.LogDebug("[{RequestHost}] Non-ActivityPub request for actor {ActorName}@{Domain}, redirecting to view", Request.Host, actorName, domain);
                 return Redirect($"/view/actor/{domain}/{actorName}");
             }
 
-            var actor = _localDbService.GetActorByFilter($"Username = \"{actorName}\" AND Domain = \"{domain}\"");
+            var actor = _localDbService.GetActorByFilter($"Username = '{actorName}' AND Domain = '{domain}'");
 
             if (actor == null)
             {
@@ -109,7 +109,7 @@ namespace BadgeFed.Controllers
         {
             _logger.LogInformation("[{RequestHost}] Fetching followers for actor {ActorName}@{Domain}", Request.Host, actorName, domain);
             
-            var actor = _localDbService.GetActorByFilter($"Username = \"{actorName}\" AND Domain = \"{domain}\"");
+            var actor = _localDbService.GetActorByFilter($"Username = '{actorName}' AND Domain = '{domain}'");
 
             if (actor == null)
             {

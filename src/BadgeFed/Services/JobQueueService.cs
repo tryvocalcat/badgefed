@@ -124,7 +124,7 @@ public class JobQueueService
     /// <summary>
     /// Get the next job to process
     /// </summary>
-    public async Task<SimpleJob?> GetNextJobAsync()
+    public async Task<SimpleJob?> GetNextJobAsync(bool includeSocial = true)
     {
         var domain = GetCurrentDomain();
         using var connection = GetQueueDb().GetConnection();
@@ -142,10 +142,12 @@ public class JobQueueService
                        ProcessedAt, CreatedBy, Notes 
                 FROM Jobs 
                 WHERE Status = 'pending' AND Domain = @domain AND ScheduledFor <= @now
-                ORDER BY ScheduledFor ASC 
+                  AND (@social = 1 OR JobType <> 'social_delivery')
+                ORDER BY CASE WHEN JobType='social_delivery' THEN 1 ELSE 0 END, ScheduledFor ASC
                 LIMIT 1";
             selectCommand.Parameters.AddWithValue("@domain", domain);
             selectCommand.Parameters.AddWithValue("@now", DateTime.UtcNow);
+            selectCommand.Parameters.AddWithValue("@social", includeSocial ? 1 : 0);
 
             using var reader = selectCommand.ExecuteReader();
             if (!reader.Read())
@@ -335,6 +337,9 @@ public class JobQueueService
     /// Check if any job (regardless of status) exists for the given entity type and entity ID
     /// </summary>
     public bool HasExistingJob(string jobType, string entityType, string entityId)
+        => GetExistingJobStatus(jobType, entityType, entityId) != null;
+
+    public string? GetExistingJobStatus(string jobType, string entityType, string entityId)
     {
         var domain = GetCurrentDomain();
         using var connection = GetQueueDb().GetConnection();
@@ -342,19 +347,19 @@ public class JobQueueService
 
         var command = connection.CreateCommand();
         command.CommandText = @"
-            SELECT COUNT(*) FROM Jobs 
+            SELECT Status FROM Jobs
             WHERE JobType = @jobType 
               AND Domain = @domain 
               AND EntityType = @entityType 
-              AND EntityId = @entityId";
+              AND EntityId = @entityId
+            ORDER BY Id DESC LIMIT 1";
 
         command.Parameters.AddWithValue("@jobType", jobType);
         command.Parameters.AddWithValue("@domain", domain);
         command.Parameters.AddWithValue("@entityType", entityType);
         command.Parameters.AddWithValue("@entityId", entityId);
 
-        var count = (long)command.ExecuteScalar();
-        return count > 0;
+        return command.ExecuteScalar() as string;
     }
 
     private async Task<bool> QueueGrantJobAsync(string jobType, long grantId, string createdBy, string notes)

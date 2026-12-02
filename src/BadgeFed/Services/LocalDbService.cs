@@ -83,7 +83,7 @@ public class LocalDbService
             {
                 formattedMessage = formattedMessage.Replace($"{{{GetParameterName(i)}}}", structuredArgs[i]?.ToString() ?? "null");
             }
-            Console.WriteLine($"[{level}] {formattedMessage}");
+            // Console.WriteLine($"[{level}] {formattedMessage}");
         }
     }
 
@@ -362,6 +362,19 @@ public class LocalDbService
 
         command.ExecuteNonQuery();
     }
+
+    public int DeleteFollowedIssuersByUrl(string url)
+    {
+        using var connection = GetConnection();
+        connection.Open();
+
+        var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM FollowedIssuer WHERE RTRIM(Url, '/') = RTRIM(@Url, '/') COLLATE NOCASE";
+        command.Parameters.AddWithValue("@Url", url);
+
+        return command.ExecuteNonQuery();
+    }
+
     public void UpsertBadgeComment(long badgeRecordId, string noteId, string authorId)
     {
         using var connection = GetConnection();

@@ -1,3 +1,4 @@
+using BadgeFed.Services;
 using Microsoft.Extensions.Logging;
 using System.Security.Cryptography;
 using System.Text;
@@ -42,7 +43,7 @@ namespace ActivityPubDotNet.Core
             }
         }
 
-        public async Task<string> SendGetSignedRequest(Uri url)
+        public async Task<string> SendGetSignedRequest(Uri url, HttpClient? transport = null, CancellationToken cancellationToken = default)
         {
             Console.WriteLine($"Sending GET request to {url}");
 
@@ -55,7 +56,7 @@ namespace ActivityPubDotNet.Core
                 rsa.ImportFromPem(this._privatePem);
 
                 // Build the to-be-signed string
-                string signedString = $"(request-target): get {url.AbsolutePath}\nhost: {url.Host}\ndate: {date}";
+                string signedString = $"(request-target): get {url.PathAndQuery}\nhost: {url.Authority}\ndate: {date}";
 
                 // Sign the to-be-signed string
                 byte[] signatureBytes = rsa.SignData(Encoding.UTF8.GetBytes(signedString), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -67,30 +68,34 @@ namespace ActivityPubDotNet.Core
                 string header = $"keyId=\"{this._keyId}\",headers=\"(request-target) host date\",signature=\"{signature}\",algorithm=\"rsa-sha256\"";
 
                 // Create HTTP client
-                using (HttpClient client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = true }))
+                using (HttpClient? ownedClient = transport == null ? new HttpClient(new HttpClientHandler { AllowAutoRedirect = true }) : null)
                 {
+                    var client = transport ?? ownedClient!;
+                    HttpClientUserAgent.EnsurePresent(client);
+                    using var request = new HttpRequestMessage(HttpMethod.Get, url);
+
                     // Set request headers
-                    client.DefaultRequestHeaders.Add("Host", url.Host);
-                    client.DefaultRequestHeaders.Add("Date", date);
-                    client.DefaultRequestHeaders.Add("Signature", header);
-                    client.DefaultRequestHeaders.Add("Accept", "application/activity+json, application/ld+json, application/json");
+                    request.Headers.Add("Host", url.Authority);
+                    request.Headers.Add("Date", date);
+                    request.Headers.Add("Signature", header);
+                    request.Headers.Add("Accept", "application/activity+json, application/ld+json, application/json");
 
                     // Make the GET request
-                    var response = await client.GetAsync(url);
+                    using var response = await client.SendAsync(request, cancellationToken);
 
                     Logger?.LogInformation($"GET {url} - {response.StatusCode}");
 
                     response.EnsureSuccessStatusCode();
 
                     // Print the response
-                    var responseString = await response.Content.ReadAsStringAsync();
+                    var responseString = await response.Content.ReadAsStringAsync(cancellationToken);
 
                     return responseString;
                 }
             }
         }
 
-        public async Task SendPostSignedRequest(string document, Uri url)
+        public async Task SendPostSignedRequest(string document, Uri url, HttpClient? transport = null, CancellationToken cancellationToken = default)
         {
             Console.WriteLine($"Sending POST request to {url}");
 
@@ -107,7 +112,7 @@ namespace ActivityPubDotNet.Core
 
                 // Build the to-be-signed string
                 // string signedString = $"(request-target): post {url.AbsolutePath}\nhost: {url.Host}\ndate: {date}";
-                string signedString = $"(request-target): post {url.AbsolutePath}\nhost: {url.Host}\ndate: {date}\ndigest: {digest}";
+                string signedString = $"(request-target): post {url.PathAndQuery}\nhost: {url.Authority}\ndate: {date}\ndigest: {digest}";
 
                 // Sign the to-be-signed string
 
@@ -124,23 +129,28 @@ namespace ActivityPubDotNet.Core
                 string header = $"keyId=\"{this._keyId}\",headers=\"(request-target) host date digest\",signature=\"{signature}\",algorithm=\"rsa-sha256\"";
 
                 // Create HTTP client
-                using (HttpClient client = new HttpClient())
+                using (HttpClient? ownedClient = transport == null ? new HttpClient() : null)
                 {
+                    var client = transport ?? ownedClient!;
+                    HttpClientUserAgent.EnsurePresent(client);
+                    using var request = new HttpRequestMessage(HttpMethod.Post, url);
+
                     // Set request headers
-                    client.DefaultRequestHeaders.Add("Host", url.Host);
-                    client.DefaultRequestHeaders.Add("Date", date);
-                    client.DefaultRequestHeaders.Add("Signature", header);
-                    client.DefaultRequestHeaders.Add("Digest", digest);
+                    request.Headers.Add("Host", url.Authority);
+                    request.Headers.Add("Date", date);
+                    request.Headers.Add("Signature", header);
+                    request.Headers.Add("Digest", digest);
 
                     Logger?.LogInformation(document);
                     
                     // Make the POST request
-                    var response = await client.PostAsync(url, new StringContent(document, Encoding.UTF8, "application/activity+json"));
+                    request.Content = new StringContent(document, Encoding.UTF8, "application/activity+json");
+                    using var response = await client.SendAsync(request, cancellationToken);
 
                     response.EnsureSuccessStatusCode();
 
                     // Print the response
-                    var responseString = await response.Content.ReadAsStringAsync();
+                    var responseString = await response.Content.ReadAsStringAsync(cancellationToken);
 
                     Logger?.LogInformation($"POST {url} - {response.StatusCode}");
                 }

@@ -1,0 +1,169 @@
+@using BadgeFed.Wallet.Core
+@using BadgeFed.Wallet.Models
+@using BadgeFed.Wallet.Services
+@using System.Text.Json
+@inject WalletImportService Imports
+@inject ILogger<WalletImports> Logger
+
+<section aria-label="Email badge imports">
+    <h2 class="wallet-section">Import badges by email</h2>
+    <p>Your email is private and used only to match imported badge recipients. It is not used for login or federation.</p>
+    @if (_email != null)
+    {
+        <p>Verified import email: @_email</p>
+        <button class="wallet-btn-ghost" @onclick="RemoveEmail">Remove email</button>
+    }
+    <div>
+        <label for="import-email">Email address</label>
+        <input id="import-email" class="wallet-input" type="email" @bind="_newEmail" maxlength="254" />
+        <button class="wallet-btn" @onclick="SendCode" disabled="@_busy">Send verification code</button>
+    </div>
+    <div>
+        <label for="import-code">Verification code</label>
+        <input id="import-code" class="wallet-input" inputmode="numeric" autocomplete="one-time-code" maxlength="8" @bind="_code" />
+        <button class="wallet-btn" @onclick="Verify" disabled="@_busy">Verify email</button>
+    </div>
+    <p>Codes expire after 10 minutes and allow five attempts. Sending is limited to three requests per 15 minutes.</p>
+    @if (_email != null)
+    {
+        <p>Paste a JSON credential or VC-JWT, or choose a credential file (maximum 1 MiB). Badge class and achievement information must be embedded; issuer details are shown when embedded. Imported badges are hidden until you show them.</p>
+        <p>Recipient matching does not verify the issuer, signature, revocation, or credential authenticity.</p>
+        <textarea class="wallet-input" rows="7" aria-label="Open Badges credential JSON" @bind="_json"></textarea>
+        <InputFile OnChange="ReadFile" accept=".json,.jwt,.txt,application/json,text/plain" />
+        <button class="wallet-btn" @onclick="Import" disabled="@_busy">Import credential</button>
+    }
+    @if (_message != null)
+    {
+        <p role="status">@_message</p>
+    }
+    @if (_badges.Count > 0)
+    {
+        <h3 class="wallet-badge-group-title">Manually imported badges (@_badges.Count)</h3>
+        <p>Not issuer-verified. These are not federated.</p>
+        <div class="wallet-badges">
+            @foreach (var badge in _badges)
+            {
+                <div class="wallet-badge @(badge.Hidden ? "is-hidden" : "")">
+                    @if (badge.Image != null)
+                    {
+                        <img src="@badge.Image" alt="" />
+                    }
+                    else
+                    {
+                        <div class="wallet-badge-placeholder">🏅</div>
+                    }
+                    <div class="wallet-badge-title">@badge.Title</div>
+                    <div class="wallet-badge-issuer">@badge.IssuerName</div>
+                    <div>Open Badges @badge.Version · Not issuer-verified</div>
+                    <button class="wallet-badge-toggle" @onclick="() => Toggle(badge)">@(badge.Hidden ? "Show on profile" : "Hide from profile")</button>
+                    <button class="wallet-badge-toggle" @onclick="() => RemoveBadge(badge)">Remove import</button>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public long UserId { get; set; }
+    private string? _email, _message;
+    private string _newEmail = "", _code = "", _json = "";
+    private bool _busy;
+    private List<ImportedWalletBadge> _badges = new();
+
+    protected override void OnParametersSet() => Reload();
+
+    private void Reload()
+    {
+        _email = Imports.GetEmail(UserId);
+        _badges = Imports.GetBadges(UserId);
+    }
+
+    private async Task SendCode()
+    {
+        _busy = true;
+        try
+        {
+            await Imports.SendCodeAsync(UserId, _newEmail);
+            _message = "Verification code sent.";
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            _message = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to send wallet verification email");
+            _message = "Could not send the verification email. Please try again or contact the server administrator.";
+        }
+        finally { _busy = false; }
+    }
+
+    private void Verify()
+    {
+        try
+        {
+            Imports.VerifyCode(UserId, _code.Trim());
+            _code = "";
+            Reload();
+            _message = "Email verified.";
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            _message = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to verify wallet import email");
+            _message = "Could not verify the email. Please request a new code or contact the server administrator.";
+        }
+    }
+
+    private async Task ReadFile(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            using var stream = e.File.OpenReadStream(ManualBadgeParser.MaxBytes);
+            using var reader = new StreamReader(stream);
+            _json = await reader.ReadToEndAsync();
+            _message = "File loaded. Select Import credential to continue.";
+        }
+        catch (IOException)
+        {
+            _message = "Could not read the file. The maximum size is 1 MiB.";
+        }
+    }
+
+    private void Import()
+    {
+        try
+        {
+            _message = Imports.Import(UserId, _json) ? "Badge imported and hidden from your public profile." : "This credential is already imported.";
+            _json = "";
+            Reload();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or JsonException)
+        {
+            _message = ex is JsonException ? "The credential is not valid JSON." : ex.Message;
+        }
+    }
+
+    private void RemoveEmail()
+    {
+        Imports.RemoveEmail(UserId);
+        Reload();
+        _message = "Import email removed. Existing imported badges were kept.";
+    }
+
+    private void Toggle(ImportedWalletBadge badge)
+    {
+        Imports.SetHidden(UserId, badge.Id, !badge.Hidden);
+        Reload();
+    }
+
+    private void RemoveBadge(ImportedWalletBadge badge)
+    {
+        Imports.RemoveBadge(UserId, badge.Id);
+        Reload();
+        _message = "Imported badge removed.";
+    }
+}

@@ -85,14 +85,14 @@ namespace ActivityPubDotNet.Core
             if (string.IsNullOrEmpty(uri)) return null;
 
             // 1. Try exact match
-            var actor = db.GetActorByFilter($"Uri = \"{uri}\"");
+            var actor = db.GetActorByFilter($"Uri = '{uri}'");
             if (actor != null) return actor;
 
             // 2. Legacy /view/actor/ -> /actors/
             if (uri.Contains("/view/actor/"))
             {
                 var normalized = uri.Replace("/view/actor/", "/actors/");
-                actor = db.GetActorByFilter($"Uri = \"{normalized}\"");
+                actor = db.GetActorByFilter($"Uri = '{normalized}'");
                 if (actor != null) return actor;
             }
 
@@ -103,7 +103,7 @@ namespace ActivityPubDotNet.Core
                 var username = uri.Split('/').Last();
                 var domain = parsed.Host;
                 var canonical = $"https://{domain}/actors/{domain}/{username}";
-                actor = db.GetActorByFilter($"Uri = \"{canonical}\"");
+                actor = db.GetActorByFilter($"Uri = '{canonical}'");
                 if (actor != null) return actor;
             }
 
@@ -159,7 +159,7 @@ namespace ActivityPubDotNet.Core
                     _logger.LogInformation($"Sending accept request to {follower.Inbox} - {document}");
 
                     var db = localDbFactory.GetInstance(new Uri(target));
-                    var actor = db.GetActorByFilter($"Uri = \"{target}\"")!;
+                    var actor = db.GetActorByFilter($"Uri = '{target}'")!;
                     var actorHelper = new ActorHelper(actor.PrivateKeyPem!, actor.KeyId, Logger);
 
                     await actorHelper.SendSignedRequest(document, new Uri(actor.Inbox));

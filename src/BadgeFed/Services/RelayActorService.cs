@@ -12,7 +12,7 @@ namespace BadgeFed.Services
             Console.WriteLine($"Setting up default actor for domain: {domain}");
             
             var localDbService = new LocalScopedDb(domain);
-            var existingActor = localDbService.GetActorByFilter($"Username = \"{defaultUsername}\" AND Domain = \"{domain}\"");
+            var existingActor = localDbService.GetActorByFilter($"Username = '{defaultUsername}' AND Domain = '{domain}'");
             
             if (existingActor == null)
             {

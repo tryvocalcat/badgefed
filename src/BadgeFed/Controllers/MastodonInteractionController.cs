@@ -1,6 +1,9 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Text.Json;
 using BadgeFed.Services;
 
 namespace BadgeFed.Controllers
@@ -8,12 +11,16 @@ namespace BadgeFed.Controllers
     [ApiController]
     [Route("api/mastodon")]
     [Authorize]
+    [AutoValidateAntiforgeryToken]
+    [EnableRateLimiting("badge-social")]
     public class MastodonInteractionController : ControllerBase
     {
         private readonly MastodonClientService _mastodonClient;
         private readonly ILogger<MastodonInteractionController> _logger;
 
-        public MastodonInteractionController(MastodonClientService mastodonClient, ILogger<MastodonInteractionController> logger)
+        public MastodonInteractionController(
+            MastodonClientService mastodonClient,
+            ILogger<MastodonInteractionController> logger)
         {
             _mastodonClient = mastodonClient;
             _logger = logger;
@@ -30,8 +37,11 @@ namespace BadgeFed.Controllers
                 return Unauthorized(new { error = "Not authenticated with a Mastodon-compatible instance" });
 
             var result = await _mastodonClient.ResolveStatusAsync(host, token, request.StatusUrl);
+
             if (result == null)
                 return NotFound(new { error = "Could not resolve status on your instance" });
+
+            Console.WriteLine($"Resolved status: {System.Text.Json.JsonSerializer.Serialize(result)}");
 
             return Ok(result);
         }
@@ -117,9 +127,14 @@ namespace BadgeFed.Controllers
             if (string.IsNullOrWhiteSpace(request.Content))
                 return BadRequest(new { error = "Reply content cannot be empty" });
 
-            var result = await _mastodonClient.ReplyAsync(host, token, request.StatusId, request.Content, request.MediaIds);
+            if (request.RequestId != null && !Guid.TryParse(request.RequestId, out _))
+                return BadRequest(new { error = "Invalid reply request ID" });
+            var result = await _mastodonClient.ReplyAsync(host, token, request.StatusId, request.Content, request.MediaIds, request.RequestId);
+
             if (result == null)
                 return BadRequest(new { error = "Failed to post reply" });
+
+            Console.WriteLine($"Posted reply: {System.Text.Json.JsonSerializer.Serialize(result)}");
 
             return Ok(result);
         }
@@ -128,15 +143,16 @@ namespace BadgeFed.Controllers
         /// Upload a media file for attaching to a reply.
         /// </summary>
         [HttpPost("upload")]
-        [RequestSizeLimit(10 * 1024 * 1024)] // 10MB limit
+        [EnableRateLimiting("badge-social-upload")]
+        [RequestSizeLimit(11 * 1024 * 1024)]
         public async Task<IActionResult> Upload(IFormFile file, [FromForm] string? description)
         {
             var (host, token) = await GetUserContext();
             if (host == null || token == null)
                 return Unauthorized(new { error = "Not authenticated with a Mastodon-compatible instance" });
 
-            if (file == null || file.Length == 0)
-                return BadRequest(new { error = "No file provided" });
+            if (file == null || file.Length == 0 || file.Length > 10 * 1024 * 1024)
+                return BadRequest(new { error = "Provide an image up to 10 MiB" });
 
             // Validate file type
             var allowedTypes = new[] { "image/jpeg", "image/png", "image/gif", "image/webp" };
@@ -144,7 +160,16 @@ namespace BadgeFed.Controllers
                 return BadRequest(new { error = "Only image files (JPEG, PNG, GIF, WebP) are allowed" });
 
             using var stream = file.OpenReadStream();
-            var result = await _mastodonClient.UploadMediaAsync(host, token, stream, file.FileName, file.ContentType, description);
+            JsonElement? result;
+            try
+            {
+                result = await _mastodonClient.UploadMediaAsync(host, token, stream, file.FileName, file.ContentType, description);
+            }
+            catch (HttpRequestException ex)
+            {
+                _logger.LogWarning(ex, "Mastodon image upload failed for {Host}", host);
+                return StatusCode(502, new { error = "Image upload or processing failed on your Mastodon instance. Try again later." });
+            }
             if (result == null)
                 return BadRequest(new { error = "Failed to upload media" });
 
@@ -193,17 +218,28 @@ namespace BadgeFed.Controllers
         public async Task<IActionResult> GetStatus()
         {
             var (host, token) = await GetUserContext();
+            var loggedIn = User.Identity?.IsAuthenticated == true;
             if (host == null || token == null)
-                return Ok(new { authenticated = false });
+                return Ok(new { authenticated = false, loggedIn });
 
-            var username = User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value;
-            return Ok(new { authenticated = true, instance = host, username });
+            var username = User.FindFirst(ClaimTypes.Name)?.Value
+                        ?? User.FindFirst("urn:mastodon:username")?.Value;
+            var handle = string.IsNullOrEmpty(username) ? null : $"@{username}@{host}";
+            return Ok(new { authenticated = true, loggedIn = true, instance = host, username, handle });
         }
+
 
         private async Task<(string? host, string? token)> GetUserContext()
         {
-            var host = User.FindFirst("urn:mastodon:hostname")?.Value
-                    ?? User.FindFirst("urn:gotosocial:hostname")?.Value;
+            // Only genuine Mastodon sessions carry a token that can drive Fediverse
+            // interactions. Wallet logins via GitHub/LinkedIn/Google set a login-provider claim and
+            // their stored token targets that provider (e.g. linkedin.com), not a Fediverse
+            // instance — so they are not treated as interaction-capable here.
+            var loginProvider = User.FindFirst("urn:wallet:login_provider")?.Value;
+            if (!string.IsNullOrEmpty(loginProvider))
+                return (null, null);
+
+            var host = User.FindFirst("urn:mastodon:hostname")?.Value;
 
             if (string.IsNullOrEmpty(host))
                 return (null, null);
@@ -214,6 +250,7 @@ namespace BadgeFed.Controllers
 
             return (host, token);
         }
+
     }
 
     public class ResolveRequest
@@ -231,10 +268,12 @@ namespace BadgeFed.Controllers
         public string StatusId { get; set; } = string.Empty;
         public string Content { get; set; } = string.Empty;
         public List<string>? MediaIds { get; set; }
+        public string? RequestId { get; set; }
     }
 
     public class FollowRequest
     {
         public string AccountUri { get; set; } = string.Empty;
     }
+
 }

@@ -671,10 +671,18 @@
 
     private System.Data.SQLite.SQLiteConnection GetSelectedDbConnection()
     {
-        if (selectedDatabase == "analytics")
-            return AnalyticsDbService.GetConnection();
-        return LocalDbService.GetConnection();
+        return selectedDatabase switch
+        {
+            "analytics" => AnalyticsDbService.GetConnection(),
+            _ => LocalDbService.GetConnection()
+        };
     }
+
+    private string SelectedDatabaseName => selectedDatabase switch
+    {
+        "analytics" => "Analytics",
+        _ => "Main"
+    };
 
     private void ExecuteSql()
     {
@@ -691,7 +699,7 @@
             command.ExecuteNonQuery();
 
             SqlResult = "SQL executed successfully.";
-            sqlSuccessMessage = $"SQL command executed successfully on {(selectedDatabase == "analytics" ? "Analytics" : "Main")} database.";
+            sqlSuccessMessage = $"SQL command executed successfully on {SelectedDatabaseName} database.";
         }
         catch (Exception ex)
         {
@@ -726,7 +734,7 @@
             }
 
             SqlResult = System.Text.Json.JsonSerializer.Serialize(result, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
-            sqlSuccessMessage = $"SQL query executed successfully on {(selectedDatabase == "analytics" ? "Analytics" : "Main")} database.";
+            sqlSuccessMessage = $"SQL query executed successfully on {SelectedDatabaseName} database.";
         }
         catch (Exception ex)
         {
