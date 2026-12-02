@@ -1,5 +1,4 @@
 using BadgeFed.Claiming.Services;
-using BadgeFed.Oidc;
 using BadgeFed.Wallet.Services;
 using BadgeFed.Services;
 using BadgeFed.Social;
@@ -29,7 +28,6 @@ public static class ServiceCollectionExtensions
         services.AddScoped(sp => new WalletImportService(
             sp.GetRequiredService<WalletDbService>(), sp.GetRequiredService<IDataProtectionProvider>(),
             () => sp.GetRequiredService<MailService>()));
-        services.AddScoped<IOidcGrantCleanupService, NullOidcGrantCleanupService>();
 
         // Claim a badge by signing in with the profile it was granted to (/claim/{badgeId}).
         services.AddScoped<BadgeClaimService>();

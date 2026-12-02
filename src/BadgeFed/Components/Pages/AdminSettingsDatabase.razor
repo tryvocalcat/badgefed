@@ -220,7 +220,6 @@
                     <select @bind="selectedDatabase">
                         <option value="main">Main Database</option>
                         <option value="analytics">Analytics Database</option>
-                        <option value="oidc">OIDC Database</option>
                     </select>
                 </div>
             </div>
@@ -675,8 +674,6 @@
         return selectedDatabase switch
         {
             "analytics" => AnalyticsDbService.GetConnection(),
-            "oidc" => new System.Data.SQLite.SQLiteConnection(
-                $"Data Source={BadgeFed.Services.LocalDbService.GetDbPath("oidc.db")};Version=3;"),
             _ => LocalDbService.GetConnection()
         };
     }
@@ -684,7 +681,6 @@
     private string SelectedDatabaseName => selectedDatabase switch
     {
         "analytics" => "Analytics",
-        "oidc" => "OIDC",
         _ => "Main"
     };
 

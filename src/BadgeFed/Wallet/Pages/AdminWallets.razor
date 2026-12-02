@@ -1,10 +1,8 @@
 @page "/admin/wallets"
-@using BadgeFed.Oidc
 @using BadgeFed.Social
 @using BadgeFed.Wallet.Models
 @using BadgeFed.Wallet.Services
 @using Microsoft.AspNetCore.Authorization
-@inject IServiceProvider Services
 @inject WalletDbService WalletDb
 @inject BadgeSocialService BadgeSocial
 @inject SocialImageService SocialImages
@@ -364,7 +362,7 @@
 
     private void CancelDelete() => _pendingDelete = null;
 
-    private async Task DeleteUser()
+    private void DeleteUser()
     {
         if (_pendingDelete is null)
         {
@@ -383,11 +381,6 @@
             return;
         }
         SocialImages.Clean(_pendingDelete.Id);
-        var oidcGrantCleanup = Services.GetService<IOidcGrantCleanupService>();
-        if (oidcGrantCleanup != null)
-        {
-            await oidcGrantCleanup.DeleteBySubjectAsync(OidcIdentity.Subject(_pendingDelete));
-        }
         WalletDb.DeleteUser(_pendingDelete.Id);
 
         if (_inspected?.Id == _pendingDelete.Id)

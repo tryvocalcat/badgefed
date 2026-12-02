@@ -17,11 +17,11 @@ The fork was not modified by the migration. Both projects target .NET 10.
 | Social | Native badge replies, likes and image handling for wallet identities, social delivery jobs and moderation; existing Mastodon interactions remain a separate path. |
 | General improvements | Federation helpers, job and analytics processing, Sessionize import, administrative views, export and related UX changes, and a SQLite badge-record foreign-key repair migration. |
 | Issuance | Retains upstream Open Badges 3 signing, credential and issuer endpoints; manual imports do not issue credentials. |
-| OIDC | Dormant fork broker source is included but **not registered or exposed**. It is not a functional feature and requires further integration and security review. |
+| Third-party social broker | The obsolete GoToSocial OIDC broker is excluded; native social replaces that approach. Existing provider login remains available. |
 | Payments | No fork Stripe implementation, charging pages, billing settings or commercial migrations were ported. Pre-existing upstream no-op billing interfaces and hooks remain as requested. |
 
 This is not a guarantee that every non-commercial fork change was migrated: review
-the remaining fork diff and dormant OIDC before claiming exhaustive parity.
+the remaining fork diff before claiming exhaustive parity.
 
 ## Feature switches
 
@@ -86,3 +86,5 @@ Data Protection purpose string retains its original fork name as a compatibility
 contract; cookie/authentication schemes, actor URLs and stored identifiers may also
 be contracts. Verify existing wallet data, key persistence, recipient identity and
 account-deletion semantics before switching an existing deployment.
+Existing wallet databases may retain the unused `SocialActivated` column; it is not
+removed or used by the application.

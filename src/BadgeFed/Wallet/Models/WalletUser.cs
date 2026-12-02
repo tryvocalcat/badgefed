@@ -33,13 +33,6 @@ public class WalletUser
     /// <summary>RSA private key (PEM) used to sign outbound ActivityPub requests.</summary>
     public string PrivateKeyPem { get; set; } = string.Empty;
 
-    /// <summary>
-    /// Whether the user has opted in to using this login as a single sign-on identity for the
-    /// federated GoToSocial instance via the OIDC broker (see
-    /// <c>BadgeFed.Oidc</c>). Off by default; the user activates it explicitly.
-    /// </summary>
-    public bool SocialActivated { get; set; }
-
     public DateTime CreatedUtc { get; set; }
     public DateTime UpdatedUtc { get; set; }
 

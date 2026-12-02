@@ -130,7 +130,6 @@ public class WalletDbService
         EnsureColumn(connection, "WalletBadges", "AcceptedOn", "TEXT");
         EnsureColumn(connection, "WalletBadges", "FingerPrint", "TEXT");
         EnsureColumn(connection, "WalletBadges", "IsExternal", "INTEGER NOT NULL DEFAULT 0");
-        EnsureColumn(connection, "WalletUsers", "SocialActivated", "INTEGER NOT NULL DEFAULT 0");
     }
 
     // ===== Users =====
@@ -258,22 +257,6 @@ public class WalletDbService
         cmd.Parameters.AddWithValue("@displayName", (object?)displayName ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@bio", (object?)bio ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@avatarUrl", (object?)avatarUrl ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("@id", id);
-        cmd.ExecuteNonQuery();
-    }
-
-    /// <summary>
-    /// Opts a wallet user in/out of the federated social single sign-on (GoToSocial OIDC broker).
-    /// </summary>
-    public void SetSocialActivated(long id, bool activated)
-    {
-        using var connection = GetConnection();
-        connection.Open();
-        using var cmd = connection.CreateCommand();
-        cmd.CommandText = @"UPDATE WalletUsers
-            SET SocialActivated = @activated, UpdatedUtc = CURRENT_TIMESTAMP
-            WHERE Id = @id";
-        cmd.Parameters.AddWithValue("@activated", activated ? 1 : 0);
         cmd.Parameters.AddWithValue("@id", id);
         cmd.ExecuteNonQuery();
     }
@@ -637,22 +620,9 @@ public class WalletDbService
         MastodonServer = reader["MastodonServer"] as string,
         PublicKeyPem = reader["PublicKeyPem"] as string ?? string.Empty,
         PrivateKeyPem = reader["PrivateKeyPem"] as string ?? string.Empty,
-        SocialActivated = HasColumn(reader, "SocialActivated") && Convert.ToInt64(reader["SocialActivated"]) != 0,
         CreatedUtc = ParseDate(reader["CreatedUtc"]),
         UpdatedUtc = ParseDate(reader["UpdatedUtc"]),
     };
-
-    private static bool HasColumn(SQLiteDataReader reader, string name)
-    {
-        for (var i = 0; i < reader.FieldCount; i++)
-        {
-            if (string.Equals(reader.GetName(i), name, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-        return false;
-    }
 
     private static WalletBadge ReadBadge(SQLiteDataReader reader) => new()
     {

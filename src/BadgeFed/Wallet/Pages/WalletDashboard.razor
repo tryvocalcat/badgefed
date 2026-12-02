@@ -510,8 +510,6 @@
     {
         _loginProviders = LinkService.GetLoginProviders();
 
-        // A local returnUrl lets the OIDC broker send unauthenticated users here to sign in and
-        // then bounce straight back to the authorization endpoint.
         var currentUri = Nav.ToAbsoluteUri(Nav.Uri);
         var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(currentUri.Query);
         if (query.TryGetValue("returnUrl", out var returnUrlValues))
