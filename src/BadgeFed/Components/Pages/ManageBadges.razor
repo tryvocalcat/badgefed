@@ -13,7 +13,11 @@
 
 @attribute [Authorize(Roles = "admin, manager, manager-limited")]
 
-    <h1 class="title">Manage Badges</h1>
+    <div class="workspace-page-header">
+        <p class="workspace-eyebrow">WORKSPACE <span>/</span> BADGES</p>
+        <h1 class="title">Badges</h1>
+        <p class="subtitle is-6">Create, manage, and issue your badge collection.</p>
+    </div>
 
     @if (isAtBadgeLimit)
     {
@@ -22,6 +26,7 @@
     else
     {
         <div class="mb-4 has-text-right">
+            <a href="/admin/badges/from-template" class="button">From template</a>
             <a href="/admin/badges/create" class="button is-success">Create New Badge</a>
         </div>
     }
@@ -54,6 +59,27 @@
     }
     else
     {
+        <div class="workspace-list-toolbar">
+            <div>
+                <label class="label" for="badge-search">Search badges</label>
+                <input id="badge-search" class="input" type="search" placeholder="Search by badge or issuer" @bind="searchTerm" @bind:event="oninput" />
+            </div>
+            <span class="workspace-list-count" aria-live="polite">@FilteredBadges.Count() of @badges.Count badges</span>
+        </div>
+        @if (!FilteredBadges.Any())
+        {
+            <div class="workspace-empty-state">
+                <span class="workspace-empty-icon"><i class="fas fa-award" aria-hidden="true"></i></span>
+                <h2 class="title is-5">@(badges.Count == 0 ? "No badges yet" : "No matching badges")</h2>
+                <p>@(badges.Count == 0 ? "Create your first badge to start recognizing achievements." : "Try another search term.")</p>
+                @if (badges.Count == 0 && !isAtBadgeLimit)
+                {
+                    <a href="/admin/badges/create" class="button is-primary">Create badge</a>
+                }
+            </div>
+        }
+        else
+        {
         <div class="table-container">
             <table class="table is-fullwidth is-striped is-hoverable">
                 <thead>
@@ -66,7 +92,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach (var badge in badges)
+                    @foreach (var badge in FilteredBadges)
                     {
                         //var actor = actors != null && actors.ContainsKey(badge.IssuedBy) ? actors[badge.IssuedBy].FullName : badge.IssuedBy.ToString();
                         var actor = badge.Issuer?.FullName ?? badge.IssuedBy.ToString();
@@ -98,6 +124,7 @@
                 </tbody>
             </table>
         </div>
+        }
     }
 
     @if (showDeleteConfirmation && badgeToDelete != null)
@@ -206,6 +233,11 @@
 
 @code {
     private List<Badge> badges;
+    private string searchTerm = "";
+    private IEnumerable<Badge> FilteredBadges => badges.Where(badge =>
+        string.IsNullOrWhiteSpace(searchTerm)
+        || (badge.Title?.Contains(searchTerm.Trim(), StringComparison.OrdinalIgnoreCase) ?? false)
+        || (badge.Issuer?.FullName?.Contains(searchTerm.Trim(), StringComparison.OrdinalIgnoreCase) ?? false));
     private Badge? badgeToDelete;
 
     private Dictionary<long, Actor> actors;

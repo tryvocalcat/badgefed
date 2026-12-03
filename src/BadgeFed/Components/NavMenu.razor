@@ -1,245 +1,51 @@
-@using Microsoft.AspNetCore.Components.Authorization
-@using Microsoft.AspNetCore.Authorization
-@using Microsoft.AspNetCore.Components.Web
-@using BadgeFed.Components
 @using BadgeFed.Services
-@inject AuthenticationStateProvider AuthenticationStateProvider
 @inject CurrentUser CurrentUser
 @inject IBillingService BillingService
 @inject FeatureFlags Features
 
-@rendermode InteractiveServer
-
-<nav class="navbar admin-navbar is-spaced">
-    <div class="container">
-        <div class="navbar-brand">
-            <Logo Href="/admin" />
-            <a role="button" class="navbar-burger @(isMenuActive ? "is-active" : "")" aria-label="menu" aria-expanded="@isMenuActive" data-target="adminNavMenu" @onclick="ToggleMenu">
-                <span aria-hidden="true"></span>
-                <span aria-hidden="true"></span>
-                <span aria-hidden="true"></span>
-            </a>
-        </div>
-        
-        <div id="adminNavMenu" class="navbar-menu @(isMenuActive ? "is-active" : "")">
-            <div class="navbar-start">
-                @if (CurrentUser.CanManage())
-                {
-                    <div class="navbar-item has-dropdown is-hoverable">
-                        <a class="navbar-link">
-                            <span class="icon">
-                                <i class="fas fa-users"></i>
-                            </span>
-                            <span>Issuers</span>
-                        </a>
-                        <div class="navbar-dropdown">
-                            <a class="navbar-item" href="/admin/actors/">
-                                <span class="icon">
-                                    <i class="fas fa-list"></i>
-                                </span>
-                                <span>All Issuers</span>
-                            </a>
-                            <a class="navbar-item" href="/admin/actors/create">
-                                <span class="icon">
-                                    <i class="fas fa-plus"></i>
-                                </span>
-                                <span>Create Issuer</span>
-                            </a>
-                        </div>
-                    </div>
-               
-                    <div class="navbar-item has-dropdown is-hoverable">
-                        <a class="navbar-link">
-                            <span class="icon">
-                                <i class="fas fa-award"></i>
-                            </span>
-                            <span>Badges</span>
-                        </a>
-                        <div class="navbar-dropdown">
-                            <a class="navbar-item" href="/admin/badges/">
-                                <span class="icon">
-                                    <i class="fas fa-list"></i>
-                                </span>
-                                <span>All Badges</span>
-                            </a>
-                            <a class="navbar-item" href="/admin/badges/create">
-                                <span class="icon">
-                                    <i class="fas fa-plus"></i>
-                                </span>
-                                <span>Create Badge</span>
-                            </a>
-                            <a class="navbar-item" href="/admin/badges/from-template">
-                                <span class="icon">
-                                    <i class="fas fa-layer-group"></i>
-                                </span>
-                                <span>From Template</span>
-                            </a>
-                            <a class="navbar-item" href="/explore">
-                                <span class="icon">
-                                    <i class="fas fa-compass"></i>
-                                </span>
-                                <span>Explore Badges</span>
-                            </a>
-                        </div>
-                    </div>
-
-                }
-
-                @if (CurrentUser.CanCollaborate())
-                {
-                    <div class="navbar-item has-dropdown is-hoverable">
-                        <a class="navbar-link">
-                            <span class="icon">
-                                <i class="fas fa-gift"></i>
-                            </span>
-                            <span>Grants</span>
-                        </a>
-                        <div class="navbar-dropdown">
-                            <a class="navbar-item" href="/admin/grants/">
-                                <span class="icon">
-                                    <i class="fas fa-list"></i>
-                                </span>
-                                <span>All Grants</span>
-                            </a>
-                            <a class="navbar-item" href="/admin/token-grants">
-                                <span class="icon">
-                                    <i class="fas fa-coins"></i>
-                                </span>
-                                <span>Token Grants</span>
-                            </a>
-                            <a class="navbar-item" href="/import/openbadge" style="display: none;">
-                                <span class="icon">
-                                    <i class="fas fa-file-import"></i>
-                                </span>
-                                <span>Import OpenBadge Grant</span>
-                            </a>
-                        </div>
-                    </div>
-                }
-
-                @if (CurrentUser.IsAdmin())
-                {
-                    <div class="navbar-item has-dropdown is-hoverable">
-                        <a class="navbar-link">
-                            <span class="icon">
-                                <i class="fas fa-cog"></i>
-                            </span>
-                            <span>Settings</span>
-                        </a>
-                        <div class="navbar-dropdown">
-                            
-                                <a class="navbar-item" href="/admin/settings/general">
-                                    <span class="icon">
-                                        <i class="fas fa-sliders"></i>
-                                    </span>
-                                    <span>General</span>
-                                </a>
-                                <a class="navbar-item" href="/admin/settings/content">
-                                    <span class="icon">
-                                        <i class="fas fa-edit"></i>
-                                    </span>
-                                    <span>Content Management</span>
-                                </a>
-                                <a class="navbar-item" href="/admin/settings/database">
-                                    <span class="icon">
-                                        <i class="fas fa-database"></i>
-                                    </span>
-                                    <span>Database</span>
-                                </a>
-                                <a class="navbar-item" href="/admin/jobs">
-                                    <span class="icon">
-                                        <i class="fas fa-tasks"></i>
-                                    </span>
-                                    <span>Job Queue</span>
-                                </a>
-                                <a class="navbar-item" href="/admin/settings/themes">
-                                    <span class="icon">
-                                        <i class="fas fa-palette"></i>
-                                    </span>
-                                    <span>Themes</span>
-                                </a>
-                                <a class="navbar-item" href="/admin/users">
-                                    <span class="icon">
-                                        <i class="fas fa-users"></i>
-                                    </span>
-                                    <span>User Management</span>
-                                </a>
-                                @if (Features.Wallet)
-                                {
-                                    <a class="navbar-item" href="/admin/wallets">
-                                        <span class="icon">
-                                            <i class="fas fa-wallet"></i>
-                                        </span>
-                                        <span>Wallets</span>
-                                    </a>
-                                }
-                                @if (BillingService.IsEnabled)
-                                {
-                                    <a class="navbar-item" href="/admin/billing">
-                                        <span class="icon">
-                                            <i class="fas fa-credit-card"></i>
-                                        </span>
-                                        <span>Billing</span>
-                                    </a>
-                                }
-                                <a class="navbar-item" href="/admin/badge-templates">
-                                    <span class="icon">
-                                        <i class="fas fa-layer-group"></i>
-                                    </span>
-                                    <span>Badge Templates</span>
-                                </a>
-                                <a class="navbar-item" href="/admin/servers">
-                                    <span class="icon">
-                                        <i class="fas fa-user-plus"></i>
-                                    </span>
-                                    <span>Federation Discovery</span>
-                                </a>
-                                <a class="navbar-item" href="/admin/development" style="color: #ababab;">
-                                    <span class="icon">
-                                        <i class="fas fa-code"></i>
-                                    </span>
-                                    <span>Development Tools</span>
-                                    <span class="tag is-warning is-small ml-2">DEV</span>
-                                </a>
-                            }
-                            <a class="navbar-item" href="/admin/settings/profile" style="display: none">
-                                <span class="icon">
-                                    <i class="fas fa-user-circle"></i>
-                                </span>
-                                <span>Profile</span>
-                            </a>
-                            <a class="navbar-item" href="/admin/settings/federation" style="display: none">
-                                <span class="icon">
-                                    <i class="fas fa-network-wired"></i>
-                                </span>
-                                <span>Federation</span>
-                            </a>
-                            <a class="navbar-item" href="/admin/settings/notifications" style="display: none">
-                                <span class="icon">
-                                    <i class="fas fa-bell"></i>
-                                </span>
-                                <span>Notifications</span>
-                            </a>
-                        </div>
-                    </div>
-                }
-            </div>
-            
-
-            <div class="navbar-end">
-                <div class="navbar-item">
-                    <Logout />
-                </div>
-            </div>
-        </div>
+<aside class="workspace-sidebar" id="workspace-navigation" aria-label="Workspace navigation">
+    <div class="workspace-brand">
+        <Logo Href="/admin" />
+        <span class="workspace-brand-caption">WORKSPACE</span>
     </div>
-</nav>
 
-@code {
-    private bool isMenuActive;
+    <nav class="workspace-nav" aria-label="Administration">
+        <div class="workspace-nav-label">WORKSPACE</div>
+        <NavLink class="workspace-nav-link" href="/admin" Match="NavLinkMatch.All"><i class="fas fa-grid-2 fa-table-cells-large" aria-hidden="true"></i><span>Overview</span></NavLink>
+        @if (CurrentUser.CanManage())
+        {
+            <NavLink class="workspace-nav-link" href="/admin/actors"><i class="fas fa-building" aria-hidden="true"></i><span>Issuers</span></NavLink>
+            <NavLink class="workspace-nav-link" href="/admin/badges"><i class="fas fa-award" aria-hidden="true"></i><span>Badges</span></NavLink>
+        }
+        @if (CurrentUser.CanCollaborate())
+        {
+            <NavLink class="workspace-nav-link" href="/admin/grants"><i class="fas fa-paper-plane" aria-hidden="true"></i><span>Grants</span></NavLink>
+            <NavLink class="workspace-nav-link" href="/admin/token-grants"><i class="fas fa-ticket" aria-hidden="true"></i><span>Token grants</span></NavLink>
+        }
+        @if (CurrentUser.IsAdmin())
+        {
+            <div class="workspace-nav-label">MANAGE</div>
+            <NavLink class="workspace-nav-link" href="/admin/badge-templates"><i class="fas fa-layer-group" aria-hidden="true"></i><span>Badge templates</span></NavLink>
+            <NavLink class="workspace-nav-link" href="/admin/users"><i class="fas fa-users" aria-hidden="true"></i><span>Users</span></NavLink>
+            <NavLink class="workspace-nav-link" href="/admin/invitations"><i class="fas fa-user-plus" aria-hidden="true"></i><span>Invitations</span></NavLink>
+            <NavLink class="workspace-nav-link" href="/admin/servers"><i class="fas fa-globe" aria-hidden="true"></i><span>Federation</span></NavLink>
+            <NavLink class="workspace-nav-link" href="/admin/jobs"><i class="fas fa-list-check" aria-hidden="true"></i><span>Job queue</span></NavLink>
+            @if (Features.Wallet)
+            {
+                <NavLink class="workspace-nav-link" href="/admin/wallets"><i class="fas fa-wallet" aria-hidden="true"></i><span>Wallets</span></NavLink>
+            }
+            @if (BillingService.IsEnabled)
+            {
+                <NavLink class="workspace-nav-link" href="/admin/billing"><i class="fas fa-credit-card" aria-hidden="true"></i><span>Billing</span></NavLink>
+            }
+            <div class="workspace-nav-label">CONFIGURATION</div>
+            <NavLink class="workspace-nav-link" href="/admin/settings"><i class="fas fa-sliders" aria-hidden="true"></i><span>Settings</span></NavLink>
+            <NavLink class="workspace-nav-link" href="/admin/development"><i class="fas fa-code" aria-hidden="true"></i><span>Development tools</span></NavLink>
+        }
+    </nav>
 
-    private void ToggleMenu()
-    {
-        isMenuActive = !isMenuActive;
-    }
-}
+    <div class="workspace-sidebar-bottom">
+        <a class="workspace-nav-link" href="/explore"><i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i><span>Explore badges</span></a>
+        <Logout />
+    </div>
+</aside>

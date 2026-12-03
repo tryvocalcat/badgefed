@@ -65,3 +65,12 @@ Administrators (not managers) have access to an **Advanced (Admin Only)** sectio
 
 ### Support
 - For issues, visit the [GitHub repository](https://github.com/tryvocalcat/activitypub-badges) and open an issue.
+
+## Admin workspace appearance
+
+The authenticated workspace has a responsive navigation menu and a light/dark
+mode control in the top bar. The initial mode follows the browser's color-scheme
+preference; selecting a mode saves it in that browser. This setting does not
+change the appearance of public pages. On smaller screens, use the menu button
+to open workspace navigation. The Badges page also includes a search by badge
+title or issuer.

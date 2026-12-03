@@ -19,17 +19,25 @@
 
 @attribute [Authorize(Roles = "admin, manager, manager-limited")]
 
-<div class="container is-fluid">
-    <div class="mb-5">
+<div class="container is-fluid workspace-dashboard">
+    <div class="workspace-page-header mb-5">
+        <p class="workspace-eyebrow">YOUR WORKSPACE <span>/</span> OVERVIEW</p>
         <div class="level mb-3">
             <div class="level-left">
-                <h1 class="title is-2 mb-0">@(IsSystemAdmin ? "Administration Portal" : "Issuer Workspace")</h1>
+                <h1 class="title is-2 mb-0">@(IsSystemAdmin ? "Workspace overview" : "Issuer workspace")</h1>
             </div>
             <div class="level-right">
                 <span class="tag is-dark">@DateTime.Now.ToString("dddd, MMMM d, yyyy")</span>
             </div>
         </div>
-        <p class="subtitle is-6 has-text-grey">@(IsSystemAdmin ? "Manage your badge ecosystem" : "Track activity for your issuers and badges")</p>
+        <p class="subtitle is-6 has-text-grey">@(IsSystemAdmin ? "Your badge ecosystem, all in one place." : "Track activity for your issuers and badges.")</p>
+        @if (CurrentUser.CanManage())
+        {
+            <div class="workspace-quick-actions">
+                <a href="/admin/badges/create" class="button is-primary"><span class="icon"><i class="fas fa-plus"></i></span><span>Create badge</span></a>
+                <a href="/admin/grants" class="button"><span class="icon"><i class="fas fa-paper-plane"></i></span><span>View grants</span></a>
+            </div>
+        }
     </div>
 
     @if (ShowSetupPrompt)

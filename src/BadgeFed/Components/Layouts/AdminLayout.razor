@@ -2,10 +2,24 @@
 @using BadgeFed.Components
 
 <div class="app-shell admin-shell">
+    <a class="workspace-skip-link" href="#workspace-main">Skip to content</a>
     <ImpersonationBanner />
     <NavMenu />
 
-    <main class="app-main">
+    <div class="workspace-content">
+    <header class="workspace-topbar">
+        <button type="button" class="workspace-menu-toggle" aria-label="Open navigation" aria-controls="workspace-navigation" aria-expanded="false" data-workspace-menu>
+            <i class="fas fa-bars" aria-hidden="true"></i>
+        </button>
+        <div class="workspace-topbar-title"><span>BadgeFed</span><span class="workspace-topbar-divider">/</span><strong>Workspace</strong></div>
+        <div class="workspace-topbar-actions">
+            <a href="/" class="workspace-public-link"><span>View public site</span> <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+            <button type="button" class="workspace-theme-toggle" data-workspace-theme aria-label="Switch color theme" title="Switch color theme">
+                <i class="fas fa-moon" aria-hidden="true"></i><span>Theme</span>
+            </button>
+        </div>
+    </header>
+    <main id="workspace-main" class="app-main" tabindex="-1">
         <section class="section admin-section-shell">
             <div class="container admin-container-shell">
                 @Body
@@ -19,4 +33,5 @@
             <a href="https://github.com/tryvocalcat/activitypub-badges">Source code</a></small>
         </div>
     </footer>
+    </div>
 </div>
