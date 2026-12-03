@@ -13,24 +13,25 @@
 
 @attribute [Authorize(Roles = "admin, manager, manager-limited")]
 
-    <div class="workspace-page-header">
+    <div class="workspace-page-header workspace-page-heading">
+        <div>
         <p class="workspace-eyebrow">WORKSPACE <span>/</span> BADGES</p>
         <h1 class="title">Badges</h1>
         <p class="subtitle is-6">Create, manage, and issue your badge collection.</p>
+        </div>
+        @if (!isAtBadgeLimit)
+        {
+            <div class="workspace-heading-actions">
+                <a href="/admin/badges/from-template" class="button">From template</a>
+                <a href="/admin/badges/create" class="button is-primary"><span class="icon"><i class="fas fa-plus" aria-hidden="true"></i></span><span>Create badge</span></a>
+            </div>
+        }
     </div>
 
     @if (isAtBadgeLimit)
     {
         <LimitReachedBanner ResourceName="badge" Max="@OpenRegistrationService.MaxBadgesForLimitedManager" UpgradeUrl="@upgradeUrl" />
     }
-    else
-    {
-        <div class="mb-4 has-text-right">
-            <a href="/admin/badges/from-template" class="button">From template</a>
-            <a href="/admin/badges/create" class="button is-success">Create New Badge</a>
-        </div>
-    }
-
     @if (ShowGrantPrompt)
     {
         <div class="first-grant-banner mb-5">
@@ -60,9 +61,12 @@
     else
     {
         <div class="workspace-list-toolbar">
-            <div>
+            <div class="workspace-search">
                 <label class="label" for="badge-search">Search badges</label>
-                <input id="badge-search" class="input" type="search" placeholder="Search by badge or issuer" @bind="searchTerm" @bind:event="oninput" />
+                <div class="workspace-search-control">
+                    <i class="fas fa-search" aria-hidden="true"></i>
+                    <input id="badge-search" class="input" type="search" placeholder="Search by badge or issuer" @bind="searchTerm" @bind:event="oninput" />
+                </div>
             </div>
             <span class="workspace-list-count" aria-live="polite">@FilteredBadges.Count() of @badges.Count badges</span>
         </div>
@@ -80,43 +84,39 @@
         }
         else
         {
-        <div class="table-container">
-            <table class="table is-fullwidth is-striped is-hoverable">
+        <p class="workspace-scroll-hint">Scroll horizontally to see all columns.</p>
+        <div class="table-container" role="region" aria-label="Badges" tabindex="0">
+            <table class="table workspace-badge-table is-fullwidth is-hoverable">
                 <thead>
                     <tr>
-                        <th>Id</th>
-                        <th>Title</th>
-                        <th>Issued By</th>
-                        <th>Image</th>
-                        <th>Actions</th>
+                        <th scope="col">Badge</th>
+                        <th scope="col">Issued by</th>
+                        <th scope="col">Actions</th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach (var badge in FilteredBadges)
                     {
-                        //var actor = actors != null && actors.ContainsKey(badge.IssuedBy) ? actors[badge.IssuedBy].FullName : badge.IssuedBy.ToString();
                         var actor = badge.Issuer?.FullName ?? badge.IssuedBy.ToString();
                         <tr>
-                            <td>@badge.Id</td>
-                            <td>@badge.Title</td>
-                            <td><a href="#">@actor</a></td>
                             <td>
-                                <figure class="image is-64x64">
-                                    <img src="@badge.Image" alt="@badge.ImageAltText">
-                                </figure>
-                            </td>                            
+                                <div class="workspace-badge-identity">
+                                    <figure class="image is-48x48"><img src="@badge.Image" alt="@badge.ImageAltText"></figure>
+                                    <div><strong>@badge.Title</strong><small>Badge #@badge.Id</small></div>
+                                </div>
+                            </td>
+                            <td>@actor</td>
                             <td>
-                                <div class="buttons">
-                                    <button class="button is-primary" @onclick="() => GrantBadge(badge)">Grant</button>
+                                <div class="workspace-row-actions">
+                                    <button class="button is-primary is-small" @onclick="() => GrantBadge(badge)">Grant</button>
                                     @if (!IsLimitedManager())
                                     {
-                                        <button class="button is-info" @onclick="() => BulkGrantBadge(badge)">Bulk Grant</button>
-                                        <button class="button is-warning" @onclick="() => SessionizeImport(badge)">Sessionize</button>
+                                        <button class="button is-small" @onclick="() => BulkGrantBadge(badge)">Bulk grant</button>
+                                        <button class="button is-small" @onclick="() => SessionizeImport(badge)">Sessionize</button>
                                     }
-                                    <button class="button is-link" @onclick="() => PreviewBadge(badge)">View</button>
-                                    <button class="button is-secondary" @onclick="() => EditBadge(badge)">Edit</button>
-                                    <button class="button is-danger" @onclick="() => ShowDeleteConfirmation(badge)">Delete</button>
-
+                                    <button class="button is-small" @onclick="() => PreviewBadge(badge)">View</button>
+                                    <button class="button is-small" @onclick="() => EditBadge(badge)">Edit</button>
+                                    <button class="button is-small workspace-danger-action" @onclick="() => ShowDeleteConfirmation(badge)">Delete</button>
                                 </div>
                             </td>
                         </tr>

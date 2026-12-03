@@ -90,15 +90,15 @@
     }
     else
     {
-        <div class="table-container">
-            <table class="table is-fullwidth is-hoverable">
+        <p class="workspace-scroll-hint">Scroll horizontally to see all columns.</p>
+        <div class="table-container" role="region" aria-label="Token grants" tabindex="0">
+            <table class="table workspace-token-table is-fullwidth is-hoverable">
                 <thead>
                     <tr>
                         <th>Title</th>
                         <th>Badge</th>
                         <th>Short Code</th>
                         <th>Status</th>
-                        <th>Enabled</th>
                         <th>Redemptions</th>
                         <th>Created</th>
                         <th>Actions</th>
@@ -158,21 +158,17 @@
                                 {
                                     <span class="tag is-danger">Inactive</span>
                                 }
-                            </td>
-                            <td>
                                 @if (tokenGrant.EnabledAt == null)
                                 {
-                                    <span class="tag is-info">Always</span>
+                                    <br><small class="has-text-grey">Always enabled</small>
                                 }
                                 else if (tokenGrant.EnabledAt <= DateTime.UtcNow)
                                 {
-                                    <span class="tag is-success">Enabled</span>
-                                    <br><small>@tokenGrant.EnabledAt?.ToString("MMM dd, yyyy HH:mm") UTC</small>
+                                    <br><small class="has-text-grey">Enabled @tokenGrant.EnabledAt?.ToString("MMM dd, yyyy HH:mm") UTC</small>
                                 }
                                 else
                                 {
-                                    <span class="tag is-warning">Scheduled</span>
-                                    <br><small>@tokenGrant.EnabledAt?.ToString("MMM dd, yyyy HH:mm") UTC</small>
+                                    <br><small class="has-text-grey">Scheduled @tokenGrant.EnabledAt?.ToString("MMM dd, yyyy HH:mm") UTC</small>
                                 }
                             </td>
                             <td>
@@ -538,21 +534,3 @@
         NavigationManager.NavigateTo($"/admin/token-grants/{tokenGrantId}/redemptions");
     }
 }
-
-<style>
-    .table-container {
-        overflow-x: auto;
-    }
-    
-    .media {
-        align-items: center;
-    }
-    
-    .buttons {
-        flex-wrap: nowrap;
-    }
-    
-    .buttons .button {
-        margin-bottom: 0;
-    }
-</style>

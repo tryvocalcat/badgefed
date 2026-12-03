@@ -209,25 +209,30 @@
         to   { opacity: 0; }
     }
 </style>
-<h1>Manage Badge Grant Records</h1>
+<div class="workspace-page-header">
+    <p class="workspace-eyebrow">WORKSPACE <span>/</span> GRANTS</p>
+    <h1 class="title">Grants</h1>
+    <p class="subtitle is-6">Find and manage issued badges and recipient activity.</p>
+</div>
 
-<div class="box">
-    <div class="columns">
+<form class="box workspace-filter-panel" @onsubmit="OnApplyFilters" @onsubmit:preventDefault>
+    <div class="workspace-filter-grid">
         <div class="column">
             <div class="field">
-                <label class="label">Search:</label>
-                <div class="control">
-                    <input class="input" @bind="searchTerm" placeholder="Search title, recipient, issuer..." />
+                <label class="label" for="grant-search">Search</label>
+                <div class="workspace-search-control">
+                    <i class="fas fa-search" aria-hidden="true"></i>
+                    <input id="grant-search" type="search" class="input" @bind="searchTerm" placeholder="Badge, recipient, or issuer" />
                 </div>
             </div>
         </div>
         <div class="column">
             <div class="field">
-                <label class="label">Issued By:</label>
+                <label class="label" for="grant-issuer">Issued by</label>
                 <div class="control">
                     <div class="select is-fullwidth">
-                        <select @bind="issuerFilter">
-                            <option value="">All</option>
+                        <select id="grant-issuer" @bind="issuerFilter">
+                            <option value="">All issuers</option>
                             @foreach (var actor in actors.Values)
                             {
                                 <option value="@actor.Uri">@actor.FullName</option>
@@ -239,52 +244,48 @@
         </div>
         <div class="column">
             <div class="field">
-                <label class="label">Date Range:</label>
+                <label class="label" for="grant-from">From date</label>
                 <div class="control">
-                    <input type="date" class="input" @bind="dateFromFilter" />
+                    <input id="grant-from" type="date" class="input" @bind="dateFromFilter" />
                 </div>
             </div>
         </div>
         <div class="column">
             <div class="field">
-                <label class="label">To:</label>
+                <label class="label" for="grant-to">To date</label>
                 <div class="control">
-                    <input type="date" class="input" @bind="dateToFilter" />
+                    <input id="grant-to" type="date" class="input" @bind="dateToFilter" />
                 </div>
             </div>
         </div>
     </div>
-    <div class="columns">
-        <div class="column">
-            <div class="buttons">
-                <button class="button is-primary" @onclick="OnApplyFilters">Apply Filters</button>
-                <button class="button" @onclick="ClearFilters">Clear Filters</button>
-                <button class="button is-info is-light" @onclick="ExportVisibleGrantsToCsv" disabled="@(!CanExportGrants)">
+    <div class="workspace-filter-actions">
+                <button type="submit" class="button is-primary">Apply filters</button>
+                <button type="button" class="button" @onclick="ClearFilters">Clear filters</button>
+                <button type="button" class="button workspace-export" @onclick="ExportVisibleGrantsToCsv" disabled="@(!CanExportGrants)">
                     <span class="icon"><i class="fas fa-file-csv"></i></span>
                     <span>Export CSV</span>
                 </button>
-            </div>
-        </div>
     </div>
-</div>
+</form>
 
-<div class="grant-tabs">
-    <button class="grant-tab @(activeTab == "pending" ? "is-active" : "")" @onclick='() => SetActiveTab("pending")'>
+<div class="grant-tabs" aria-label="Grant status">
+    <button aria-pressed="@(activeTab == "pending" ? "true" : "false")" class="grant-tab @(activeTab == "pending" ? "is-active" : "")" @onclick='() => SetActiveTab("pending")'>
         <span class="icon is-small"><i class="fas fa-clock"></i></span>
         <span>Pending</span>
         <span class="tab-count">@GetStatusCount("pending")</span>
     </button>
-    <button class="grant-tab @(activeTab == "accepted" ? "is-active" : "")" @onclick='() => SetActiveTab("accepted")'>
+    <button aria-pressed="@(activeTab == "accepted" ? "true" : "false")" class="grant-tab @(activeTab == "accepted" ? "is-active" : "")" @onclick='() => SetActiveTab("accepted")'>
         <span class="icon is-small"><i class="fas fa-check"></i></span>
         <span>Accepted</span>
         <span class="tab-count">@GetStatusCount("accepted")</span>
     </button>
-    <button class="grant-tab @(activeTab == "processed" ? "is-active" : "")" @onclick='() => SetActiveTab("processed")'>
+    <button aria-pressed="@(activeTab == "processed" ? "true" : "false")" class="grant-tab @(activeTab == "processed" ? "is-active" : "")" @onclick='() => SetActiveTab("processed")'>
         <span class="icon is-small"><i class="fas fa-cogs"></i></span>
         <span>Processed</span>
         <span class="tab-count">@GetStatusCount("processed")</span>
     </button>
-    <button class="grant-tab @(activeTab == "external" ? "is-active" : "")" @onclick='() => SetActiveTab("external")'>
+    <button aria-pressed="@(activeTab == "external" ? "true" : "false")" class="grant-tab @(activeTab == "external" ? "is-active" : "")" @onclick='() => SetActiveTab("external")'>
         <span class="icon is-small"><i class="fas fa-external-link-alt"></i></span>
         <span>External</span>
         <span class="tab-count">@GetStatusCount("external")</span>
@@ -306,7 +307,7 @@
 else
 {
     <div class="status-tab-content">
-        <div class="records-bar">
+        <div class="records-bar" aria-live="polite">
             @if (filteredRecords.Count > 0)
             {
                 <span>Showing <strong>@((currentPage - 1) * PageSize + 1)–@(Math.Min(currentPage * PageSize, filteredRecords.Count))</strong> of <strong>@filteredRecords.Count</strong> records</span>
@@ -316,6 +317,8 @@ else
                 <span>No records found</span>
             }
         </div>
+        <p class="workspace-scroll-hint">Scroll horizontally to see all columns.</p>
+        <div class="table-container" role="region" aria-label="Grant records" tabindex="0">
         <table class="table grants-table is-fullwidth">
         <thead>
             <tr>
@@ -430,7 +433,7 @@ else
                                 <span class="icon"><i class="fas fa-copy"></i></span>
                                 <span>Copy Link</span>
                             </button>
-                            <a href="/accept/grant/@record.Id/@record.AcceptKey" target="_blank" class="button is-small is-link is-outlined" title="Open acceptance page">
+                            <a href="/accept/grant/@record.Id/@record.AcceptKey" target="_blank" class="button is-small is-link is-outlined" title="Open acceptance page" aria-label="Open acceptance page">
                                 <span class="icon"><i class="fas fa-external-link-alt"></i></span>
                             </a>
                             <button class="button is-small is-warning is-light" title="Send email notification with accept link" @onclick="@(() => ShowEmailModal(record, EmailTypeAward))">
@@ -465,6 +468,7 @@ else
             }
         </tbody>
         </table>
+        </div>
 
         @if (TotalPages > 1)
         {
@@ -691,7 +695,7 @@ else
         };
 
         if (!string.IsNullOrEmpty(searchTerm)) {
-            whereClauses.Add("(br.Title LIKE @Term OR br.IssuedToSubjectUri LIKE @Term OR br.IssuedBy LIKE @Term)");
+            whereClauses.Add("(br.Title LIKE @Term OR br.IssuedToName LIKE @Term OR br.IssuedToSubjectUri LIKE @Term OR br.IssuedBy LIKE @Term OR EXISTS (SELECT 1 FROM Actor issuer WHERE issuer.Uri = br.IssuedBy AND issuer.Name LIKE @Term))");
             filter.Parameters.Add("Term", $"%{searchTerm}%");
         }
 

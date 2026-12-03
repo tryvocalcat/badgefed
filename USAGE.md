@@ -74,3 +74,6 @@ preference; selecting a mode saves it in that browser. This setting does not
 change the appearance of public pages. On smaller screens, use the menu button
 to open workspace navigation. The Badges page also includes a search by badge
 title or issuer.
+On the Grants page, search by badge title, recipient name or profile, or issuer;
+press Enter or select **Apply filters** to update the results. On narrow screens,
+tables can be scrolled horizontally to reach all columns and actions.

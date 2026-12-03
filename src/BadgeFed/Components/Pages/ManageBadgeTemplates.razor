@@ -60,10 +60,10 @@ else
                         <td>@template.Configuration.Variables.Count variable(s)</td>
                         <td>
                             <div class="buttons are-small">
-                                <a href="/admin/badge-templates/edit/@template.Id" class="button is-info is-outlined">
+                                <a href="/admin/badge-templates/edit/@template.Id" class="button is-info is-outlined" aria-label="Edit @template.Name">
                                     <span class="icon"><i class="fas fa-edit"></i></span>
                                 </a>
-                                <button class="button is-danger is-outlined" @onclick="() => ConfirmDelete(template)">
+                                <button class="button is-danger is-outlined" aria-label="Delete @template.Name" @onclick="() => ConfirmDelete(template)">
                                     <span class="icon"><i class="fas fa-trash"></i></span>
                                 </button>
                             </div>
