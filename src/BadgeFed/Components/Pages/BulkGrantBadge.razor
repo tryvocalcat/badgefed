@@ -52,11 +52,11 @@
                 <h2 class="subtitle">Step 1: Prepare Recipients Data</h2>
                 
                 <div class="field">
-                    <label class="label">Field Separator</label>
+                    <label class="label" for="field-separator">Field Separator</label>
                     <p class="help">Choose the character that separates the fields in your data</p>
                     <div class="control">
                         <div class="select">
-                            <select @bind="fieldSeparator">
+                            <select id="field-separator" @bind="fieldSeparator">
                                 <option value=";">Semicolon (;)</option>
                                 <option value=",">Comma (,)</option>
                                 <option value="|">Pipe (|)</option>
@@ -74,7 +74,7 @@
                 </div>
 
                 <div class="field">
-                    <label class="label">Recipients Data</label>
+                    <label class="label" for="recipientsData">Recipients Data</label>
                     <p class="help">
                         <strong>Format:</strong> One recipient per line with the following columns:<br />
                         <code>Profile URL</code> <strong>@GetCurrentSeparator()</strong> <code>Name (optional)</code> <strong>@GetCurrentSeparator()</strong> <code>Email (optional if URL is provided)</code> <strong>@GetCurrentSeparator()</strong> <code>Evidence (optional)</code><br />
@@ -86,7 +86,7 @@
                         <br />
                     </p>
                     <div class="control">
-                        <textarea id="recipientsData" @bind="recipientsData" class="textarea" placeholder="Paste your CSV/Excel data here..." rows="10"></textarea>
+                        <textarea id="recipientsData" @bind="recipientsData" @bind:event="oninput" class="textarea" placeholder="Paste your CSV/Excel data here..." rows="10"></textarea>
                     </div>
                 </div>
 

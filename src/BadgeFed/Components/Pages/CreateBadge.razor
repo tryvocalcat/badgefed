@@ -15,11 +15,12 @@
 
 @attribute [Authorize(Roles = "admin, manager, manager-limited")]
 
+<a href="/admin/badges" class="workspace-back-link"><i class="fas fa-arrow-left" aria-hidden="true"></i> Back to badges</a>
 @if (string.IsNullOrEmpty(BadgeId))
 {
-    <h1>Create New Badge</h1>
+    <div class="workspace-page-header"><p class="workspace-eyebrow">WORKSPACE <span>/</span> BADGES</p><h1 class="title">Create badge</h1><p class="subtitle is-6">Define the achievement and how recipients earn it.</p></div>
 } else {
-    <h1>Edit Badge @BadgeId - @Model.Title </h1>
+    <div class="workspace-page-header"><p class="workspace-eyebrow">WORKSPACE <span>/</span> BADGES</p><h1 class="title">Edit badge</h1><p class="subtitle is-6">@Model.Title</p></div>
 }
 
 @if (isAtBadgeLimit && string.IsNullOrEmpty(BadgeId))
@@ -30,7 +31,7 @@
 }
 else
 {
-<EditForm Model="Model" OnValidSubmit="HandleValidSubmit" OnInvalidSubmit="HandleInvalidSubmit" FormName="badgeForm">
+<EditForm Model="Model" OnValidSubmit="HandleValidSubmit" OnInvalidSubmit="HandleInvalidSubmit" FormName="badgeForm" class="workspace-form-panel">
     <DataAnnotationsValidator />
 
     @if (showValidationErrors)
@@ -55,7 +56,7 @@ else
     <div class="field">
         <label class="label" for="title">Title <span class="has-text-danger">*</span></label>
         <div class="control">
-            <InputText id="name" @bind-Value="Model!.Title" class="input" />
+            <InputText id="title" @bind-Value="Model!.Title" class="input" />
         </div>
         <ValidationMessage For="@(() => Model.Title)" class="help is-danger" />
     </div>
@@ -162,7 +163,7 @@ else
         <label class="label" for="issuedBy">Issued By <span class="has-text-danger">*</span></label>
         <div class="control">
             <div class="select is-fullwidth">
-                <InputSelect id="actorId" @bind-Value="Model.IssuedBy">
+                <InputSelect id="issuedBy" @bind-Value="Model.IssuedBy">
                     <option value="0">-- Select an issuer --</option>
                     @foreach (var actor in actors)
                     {
@@ -175,7 +176,7 @@ else
     </div>
 
     <div class="field">
-        <label class="label">Badge Type <span class="has-text-danger">*</span></label>
+        <label class="label" for="badgeType">Badge Type <span class="has-text-danger">*</span></label>
         <div class="control">
             <div class="select is-fullwidth">
                 <InputSelect id="badgeType" @bind-Value="Model.BadgeType">

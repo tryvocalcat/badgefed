@@ -449,7 +449,7 @@
             <!-- Social Links Section -->
             <div class="column is-12">
                 <div class="field">
-                    <label class="field-label">Social Links</label>
+                    <p class="field-label">Social Links</p>
                     <p class="help-text">Add up to 3 social media links or contact methods</p>
                 </div>
             </div>
@@ -460,10 +460,10 @@
                 <div class="column is-4">
                     <div class="social-section">
                         <div class="social-field">
-                            <label class="field-label">Social @(index + 1) Type</label>
+                            <label class="field-label" for="social-type-@index">Social @(index + 1) Type</label>
                             <div class="control">
                                 <div class="select is-fullwidth">
-                                    <select @onchange="@(e => UpdateSocialType(index, e.Value?.ToString()))" value="@GetSocialType(index)">
+                                    <select id="social-type-@index" @bind:get="GetSocialType(index)" @bind:set="(string? value) => UpdateSocialType(index, value)">
                                         <option value="">Select platform...</option>
                                         <option value="linkedin">LinkedIn</option>
                                         <option value="mastodon">Mastodon</option>
@@ -482,9 +482,9 @@
                             </div>
                         </div>
                         <div class="social-field">
-                            <label class="field-label">URL/Handle</label>
+                            <label class="field-label" for="social-uri-@index">URL/Handle</label>
                             <div class="control">
-                                <input type="text" class="input" 
+                                <input id="social-uri-@index" type="text" class="input"
                                        value="@GetSocialUri(index)" 
                                        @onchange="@(e => UpdateSocialUri(index, e.Value?.ToString()))"
                                        placeholder="@GetSocialPlaceholder(index)" />
@@ -496,7 +496,7 @@
 
             <div class="column is-12">
                 <div class="field">
-                    <label class="field-label">Avatar <span class="has-text-danger">*</span></label>
+                    <label class="field-label" for="avatar">Avatar <span class="has-text-danger">*</span></label>
                     <div class="file-upload">
                         <div class="file-upload-icon">
                             <i class="fas fa-cloud-upload-alt"></i>

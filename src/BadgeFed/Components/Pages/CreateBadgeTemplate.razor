@@ -12,6 +12,7 @@
 
 @attribute [Authorize(Roles = "admin")]
 
+<a href="/admin/badge-templates" class="workspace-back-link"><i class="fas fa-arrow-left" aria-hidden="true"></i> Back to templates</a>
 @if (string.IsNullOrEmpty(TemplateId))
 {
     <h1>Create Badge Template</h1>
@@ -27,23 +28,23 @@ else
             <h2 class="title is-5">Template Details</h2>
 
             <div class="field">
-                <label class="label">Name</label>
+                <label class="label" for="template-name">Name</label>
                 <div class="control">
-                    <input class="input" type="text" @bind="model.Name" placeholder="e.g. Conference Badge Set" />
+                    <input id="template-name" class="input" type="text" @bind="model.Name" placeholder="e.g. Conference Badge Set" />
                 </div>
             </div>
 
             <div class="field">
-                <label class="label">Description</label>
+                <label class="label" for="template-description">Description</label>
                 <div class="control">
-                    <textarea class="textarea" rows="2" @bind="model.Description" placeholder="Brief description of this template set"></textarea>
+                    <textarea id="template-description" class="textarea" rows="2" @bind="model.Description" placeholder="Brief description of this template set"></textarea>
                 </div>
             </div>
 
             <div class="field">
-                <label class="label">Category</label>
+                <label class="label" for="template-category">Category</label>
                 <div class="control">
-                    <input class="input" type="text" @bind="model.Category" placeholder="e.g. Conference, Hackathon, Workshop" />
+                    <input id="template-category" class="input" type="text" @bind="model.Category" placeholder="e.g. Conference, Hackathon, Workshop" />
                 </div>
             </div>
         </div>
@@ -117,7 +118,7 @@ else
                         </div>
                         <div class="column is-1">
                             <label class="label is-small">&nbsp;</label>
-                            <button class="button is-small is-danger is-outlined" @onclick="() => RemoveVariable(index)">
+                            <button class="button is-small is-danger is-outlined" aria-label="Remove variable @(index + 1)" @onclick="() => RemoveVariable(index)">
                                 <span class="icon"><i class="fas fa-times"></i></span>
                             </button>
                         </div>

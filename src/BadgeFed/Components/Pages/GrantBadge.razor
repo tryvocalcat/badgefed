@@ -27,6 +27,10 @@
 <section class="section">
     <div class="container">
         <h1 class="title">Grant Badge</h1>
+        @if (badge != null)
+        {
+            <p class="subtitle is-6">Issue <strong>@badge.Title</strong> to a recipient.</p>
+        }
 
         @if (isAtGrantLimit)
         {
@@ -50,15 +54,15 @@
             </div>
         }
 
-        <form @onsubmit="HandleValidSubmit">
+        <form class="workspace-form-panel" @onsubmit="HandleValidSubmit">
            
              <div class="field">
-                <label class="label">Recipient</label>
+                <p class="label">Recipient</p>
                
                 <p class="help">All grants generate a unique link to accept the grant, independently if the following fields are provided.</p>
                 
                  <div class="mt-3">
-                    <label class="label">Profile URL (optional)</label>
+                    <label class="label" for="profileUri">Profile URL (optional)</label>
                     <p class="help">If provided and it is a fediverse actor url, we'll send a notification to this fediverse account when a badge is granted. <br />
                         This value <strong>cannot</strong> be modified during badge acceptance.
                     </p>
@@ -68,7 +72,7 @@
                 </div>
 
                 <div class="mt-3">
-                    <label class="label">Name (optional)</label>
+                    <label class="label" for="name">Name (optional)</label>
                     <p class="help">The user can change the name when accepting the badge and it is public information.</p>
                     <div class="control">
                         <InputText id="name" @bind-Value="Name" class="input" placeholder="John Doe" />
@@ -76,7 +80,7 @@
                 </div>
 
                 <div class="mt-3">
-                    <label class="label">Email (optional)</label>
+                    <label class="label" for="email">Email (optional)</label>
                     <p class="help">
                         If email is provided, the system will send an email with the link to accept the grant. <br />
                         If provided it will be used to verify recipient. 
@@ -88,11 +92,11 @@
                 </div>
 
                 <div class="mt-3">
-                    <label class="label">Evidence</label>
+                    <label class="label" for="evidence">Evidence</label>
                     <p class="help">
                         Optional details about why this badge is being granted. 
                         This can include links to related work, specific achievements, or any other information that supports this award.
-                        This information is publicy visible and cannot be changed after the badge is granted.
+                        This information is publicly visible and cannot be changed after the badge is granted.
                     </p>
                         
                     <div class="control">

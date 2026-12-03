@@ -14,17 +14,23 @@
 
 @attribute [Authorize(Roles = "admin, manager, manager-limited")]
 
-<h1 class="title">Manage Issuers</h1>
+<div class="workspace-page-header workspace-page-heading">
+    <div>
+        <p class="workspace-eyebrow">WORKSPACE <span>/</span> ISSUERS</p>
+        <h1 class="title">Issuers</h1>
+        <p class="subtitle is-6">Manage the profiles that issue and share your badges.</p>
+    </div>
+    @if (!isAtIssuerLimit)
+    {
+        <div class="workspace-heading-actions">
+            <a href="/admin/actors/create" class="button is-primary"><span class="icon"><i class="fas fa-plus" aria-hidden="true"></i></span><span>Create issuer</span></a>
+        </div>
+    }
+</div>
 
 @if (isAtIssuerLimit)
 {
     <LimitReachedBanner ResourceName="issuer" Max="@OpenRegistrationService.MaxIssuersForLimitedManager" UpgradeUrl="@upgradeUrl" />
-}
-else
-{
-    <div class="mb-4 has-text-right">
-        <a href="/admin/actors/create" class="button is-success">Create New Issuer</a>
-    </div>
 }
 
 @if (ShowCreateBadgePrompt)
@@ -68,39 +74,58 @@ else
 }
 else
 {
-    <div class="table-container">
-        <table class="table is-hoverable is-fullwidth">
+    <div class="workspace-list-toolbar">
+        <div class="workspace-search">
+            <label class="label" for="issuer-search">Search issuers</label>
+            <div class="workspace-search-control">
+                <i class="fas fa-search" aria-hidden="true"></i>
+                <input id="issuer-search" class="input" type="search" placeholder="Search by name or username" @bind="searchTerm" @bind:event="oninput" />
+            </div>
+        </div>
+        <span class="workspace-list-count" aria-live="polite">@FilteredActors.Count() of @actors.Count issuers</span>
+    </div>
+    @if (!FilteredActors.Any())
+    {
+        <div class="workspace-empty-state">
+            <span class="workspace-empty-icon"><i class="fas fa-building" aria-hidden="true"></i></span>
+            <h2 class="title is-5">@(actors.Count == 0 ? "No issuers yet" : "No matching issuers")</h2>
+            <p>@(actors.Count == 0 ? "Create an issuer to start building your badge program." : "Try another search term.")</p>
+            @if (actors.Count == 0 && !isAtIssuerLimit)
+            {
+                <a href="/admin/actors/create" class="button is-primary">Create issuer</a>
+            }
+        </div>
+    }
+    else
+    {
+    <p class="workspace-scroll-hint">Scroll horizontally to see all columns.</p>
+    <div class="table-container" role="region" aria-label="Issuers" tabindex="0">
+        <table class="table workspace-issuer-table is-hoverable is-fullwidth">
             <thead>
                 <tr>
-                    <th>Full Name</th>
+                    <th>Issuer</th>
                     <th>Summary</th>
-                    <th>Avatar</th>
                     <th>Actions</th>
                 </tr>
             </thead>
             <tbody>
-                @foreach (var actor in actors)
+                @foreach (var actor in FilteredActors)
                 {
                     <tr class="@(actor.IsMain ? "has-background-primary-light" : "")">
-                        <td>@actor.FullName</td>
+                        <td>
+                            <div class="workspace-badge-identity">
+                                <figure class="image is-48x48"><img src="@(string.IsNullOrWhiteSpace(actor.AvatarPath) ? "/img/defaultavatar.png" : actor.AvatarPath)" alt="" class="is-rounded" /></figure>
+                                <div><strong>@actor.FullName</strong><small>@actor.Username@if (actor.IsMain) { <span> · Main issuer</span> }</small></div>
+                            </div>
+                        </td>
                         <td>@(actor.IsMain ? "A main issuer cannot issue badges by itself, and by default share all public badges in this instance." : @actor.Summary )</td>
                         <td>
-                            <figure class="image is-64x64">
-                                <img src="@actor.AvatarPath" alt="Avatar" class="is-rounded" />
-                            </figure>
-                        </td>
-                        <td class="has-text-right">
-                            <div class="buttons is-right">
-                                <button class="button is-info is-small" @onclick="() => ViewActor(actor)">
-                                    <span class="icon is-small">
-                                        <i class="fas fa-eye"></i>
-                                    </span>
-                                    <span>View</span>
-                                </button>
-                                <button class="button is-primary is-small" @onclick="() => EditActor(actor)">Edit</button>
+                            <div class="workspace-row-actions workspace-issuer-actions">
+                                <button class="button is-small" @onclick="() => ViewActor(actor)">View</button>
+                                <button class="button is-small" @onclick="() => EditActor(actor)">Edit</button>
                                 @if (!actor.IsMain)
                                 {
-                                    <button class="button is-danger is-small" @onclick="() => ShowDeleteConfirmation(actor)">Delete</button>
+                                    <button class="button is-small workspace-danger-action" @onclick="() => ShowDeleteConfirmation(actor)">Delete</button>
                                 }
                             </div>
                         </td>
@@ -109,6 +134,7 @@ else
             </tbody>
         </table>
     </div>
+    }
 }
 
 @if (showDeleteConfirmation && actorToDelete != null)
@@ -217,6 +243,11 @@ else
 
 @code {
     private List<Actor> actors;
+    private string searchTerm = "";
+    private IEnumerable<Actor> FilteredActors => actors.Where(actor =>
+        string.IsNullOrWhiteSpace(searchTerm)
+        || (actor.FullName?.Contains(searchTerm.Trim(), StringComparison.OrdinalIgnoreCase) ?? false)
+        || (actor.Username?.Contains(searchTerm.Trim(), StringComparison.OrdinalIgnoreCase) ?? false));
     private Actor? actorToDelete;
     private int ownedBadgeCount;
     private string errorMessage;

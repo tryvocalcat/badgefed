@@ -68,7 +68,7 @@
                     <div class="field has-addons">
                         <div class="control">
                             <div class="select">
-                                <select @bind="selectedStatus" @bind:after="FilterJobs">
+                                <select aria-label="Filter by job status" @bind="selectedStatus" @bind:after="FilterJobs">
                                     <option value="">All Statuses</option>
                                     <option value="pending">Pending</option>
                                     <option value="processing">Processing</option>
@@ -79,7 +79,7 @@
                         </div>
                         <div class="control">
                             <div class="select">
-                                <select @bind="selectedJobType" @bind:after="FilterJobs">
+                                <select aria-label="Filter by job type" @bind="selectedJobType" @bind:after="FilterJobs">
                                     <option value="">All Job Types</option>
                                     <option value="accept_follow_request">Accept Follow</option>
                                     <option value="unfollow">Unfollow</option>
@@ -102,8 +102,10 @@
         }
         else if (!jobs.Any())
         {
-            <div class="notification is-light">
-                <p>No jobs found.</p>
+            <div class="workspace-empty-state">
+                <span class="workspace-empty-icon"><i class="fas fa-list-check" aria-hidden="true"></i></span>
+                <h2 class="title is-5">No jobs found</h2>
+                <p>New background jobs will appear here. Try another filter if you are looking for an existing job.</p>
             </div>
         }
         else

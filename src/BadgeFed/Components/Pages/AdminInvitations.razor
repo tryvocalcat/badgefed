@@ -66,16 +66,16 @@
     <div class="tabs">
         <ul>
             <li class="@(currentFilter == "all" ? "is-active" : "")">
-                <a @onclick="FilterInvitationsAll">All</a>
+                <button type="button" aria-pressed="@(currentFilter == "all" ? "true" : "false")" @onclick="FilterInvitationsAll">All</button>
             </li>
             <li class="@(currentFilter == "active" ? "is-active" : "")">
-                <a @onclick="FilterInvitationsActive">Active</a>
+                <button type="button" aria-pressed="@(currentFilter == "active" ? "true" : "false")" @onclick="FilterInvitationsActive">Active</button>
             </li>
             <li class="@(currentFilter == "used" ? "is-active" : "")">
-                <a @onclick="FilterInvitationsUsed">Used</a>
+                <button type="button" aria-pressed="@(currentFilter == "used" ? "true" : "false")" @onclick="FilterInvitationsUsed">Used</button>
             </li>
             <li class="@(currentFilter == "expired" ? "is-active" : "")">
-                <a @onclick="FilterInvitationsExpired">Expired</a>
+                <button type="button" aria-pressed="@(currentFilter == "expired" ? "true" : "false")" @onclick="FilterInvitationsExpired">Expired</button>
             </li>
         </ul>
     </div>
@@ -89,8 +89,14 @@
     }
     else if (!invitations.Any())
     {
-        <div class="notification is-light">
-            <p>No invitations found. Create your first invitation to get started!</p>
+        <div class="workspace-empty-state">
+            <span class="workspace-empty-icon"><i class="fas fa-user-plus" aria-hidden="true"></i></span>
+            <h2 class="title is-5">No invitations found</h2>
+            <p>@(currentFilter == "all" ? "Invite someone to join your workspace." : "Try another filter to see more invitations.")</p>
+            @if (currentFilter == "all")
+            {
+                <button class="button is-primary" @onclick="ShowCreateModal">Create invitation</button>
+            }
         </div>
     }
     else
@@ -197,17 +203,17 @@
         </header>
         <section class="modal-card-body">
             <div class="field">
-                <label class="label">Email Address</label>
+                <label class="label" for="invitation-email">Email Address</label>
                 <div class="control">
-                    <input @bind="newInvitation.Email" class="input" type="email" placeholder="user@example.com" />
+                    <input id="invitation-email" @bind="newInvitation.Email" class="input" type="email" placeholder="user@example.com" />
                 </div>
             </div>
 
             <div class="field">
-                <label class="label">Role</label>
+                <label class="label" for="invitation-role">Role</label>
                 <div class="control">
                     <div class="select is-fullwidth">
-                        <select @bind="newInvitation.Role">
+                        <select id="invitation-role" @bind="newInvitation.Role">
                             <option value="manager">Manager</option>
                             <option value="admin">Admin</option>
                         </select>
@@ -219,10 +225,10 @@
             @if (newInvitation.Role != "admin")
             {
                 <div class="field">
-                    <label class="label">Group <span class="has-text-danger">*</span></label>
+                    <label class="label" for="invitation-group">Group <span class="has-text-danger">*</span></label>
                     <div class="control">
                         <div class="select is-fullwidth">
-                            <select @bind="newInvitation.GroupId" required>
+                            <select id="invitation-group" @bind="newInvitation.GroupId" required>
                                 <option value="">Select a group...</option>
                                 @if (availableGroups != null)
                                 {
@@ -239,10 +245,10 @@
             }
 
             <div class="field">
-                <label class="label">Expiration</label>
+                <label class="label" for="invitation-expiration">Expiration</label>
                 <div class="control">
                     <div class="select is-fullwidth">
-                        <select @bind="newInvitation.ExpirationDays">
+                        <select id="invitation-expiration" @bind="newInvitation.ExpirationDays">
                             <option value="1">1 day</option>
                             <option value="3">3 days</option>
                             <option value="7">1 week</option>
@@ -254,9 +260,9 @@
             </div>
 
             <div class="field">
-                <label class="label">Personal Message (Optional)</label>
+                <label class="label" for="invitation-message">Personal Message (Optional)</label>
                 <div class="control">
-                    <textarea @bind="newInvitation.Notes" class="textarea" rows="3" placeholder="Add a personal message to include in the invitation email..."></textarea>
+                    <textarea id="invitation-message" @bind="newInvitation.Notes" class="textarea" rows="3" placeholder="Add a personal message to include in the invitation email..."></textarea>
                 </div>
             </div>
 
@@ -288,12 +294,6 @@
         </footer>
     </div>
 </div>
-
-<style>
-    .buttons.are-small .button {
-        margin-right: 0.25rem;
-    }    
-</style>
 
 @code {
     private List<Invitation>? invitations;

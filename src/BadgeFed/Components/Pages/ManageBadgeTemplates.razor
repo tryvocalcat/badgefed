@@ -10,15 +10,18 @@
 
 @attribute [Authorize(Roles = "admin")]
 
-<h1>Badge Templates</h1>
-
-<p class="subtitle">Pre-configured badge sets that can be used to quickly create multiple badges at once.</p>
-
-<div class="buttons mb-4">
-    <a href="/admin/badge-templates/create" class="button is-primary">
-        <span class="icon"><i class="fas fa-plus"></i></span>
-        <span>Create Template</span>
-    </a>
+<div class="workspace-page-header workspace-page-heading">
+    <div>
+        <p class="workspace-eyebrow">WORKSPACE <span>/</span> BADGE TEMPLATES</p>
+        <h1 class="title">Badge templates</h1>
+        <p class="subtitle is-6">Create reusable badge sets to save time.</p>
+    </div>
+    <div class="workspace-heading-actions">
+        <a href="/admin/badge-templates/create" class="button is-primary">
+            <span class="icon"><i class="fas fa-plus" aria-hidden="true"></i></span>
+            <span>Create template</span>
+        </a>
+    </div>
 </div>
 
 @if (templates == null)
@@ -27,8 +30,11 @@
 }
 else if (!templates.Any())
 {
-    <div class="notification is-info is-light">
-        <p>No badge templates configured yet. Create your first template to get started.</p>
+    <div class="workspace-empty-state">
+        <span class="workspace-empty-icon"><i class="fas fa-layer-group" aria-hidden="true"></i></span>
+        <h2 class="title is-5">No templates yet</h2>
+        <p>Create a reusable set of badges for your next program.</p>
+        <a href="/admin/badge-templates/create" class="button is-primary">Create template</a>
     </div>
 }
 else
