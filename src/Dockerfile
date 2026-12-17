@@ -3,7 +3,8 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
 COPY . .
-RUN dotnet publish -c Release -o /app/out
+ARG VERSION=""
+RUN dotnet publish -c Release -o /app/out ${VERSION:+-p:Version=$VERSION}
 
 # Runtime stage
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
