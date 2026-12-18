@@ -419,7 +419,7 @@ namespace BadgeFed.Services
                 return string.Empty;
             }
 
-            if (Uri.TryCreate(badge.Image, UriKind.Absolute, out var imageUri))
+            if (Uri.TryCreate(badge.Image, UriKind.Absolute, out var imageUri) && !imageUri.IsFile)
             {
                 return imageUri.ToString();
             }
