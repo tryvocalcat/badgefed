@@ -56,6 +56,13 @@ To run BadgeFed in a Docker container, follow these steps:
    ```
    or use the pre-build image: ghcr.io/tryvocalcat/badgefed
 
+   | Tag | Contents |
+   |-----|----------|
+   | `latest` | newest release |
+   | `X.Y.Z` | one exact release, e.g. `0.2.0` |
+   | `X.Y`, `X` | newest release in that line, e.g. `0.2` (`X` only from `1.0.0` on) |
+   | `main` | newest commit on `main`, unreleased |
+
 2. **Run the Container (with persistence for data storage):**
    ```sh
    docker run -d -p 8080:8080 --name badgefed \
